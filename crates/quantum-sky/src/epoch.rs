@@ -20,9 +20,28 @@ pub fn to_j2000(ra: f64, dec: f64, t: f64) -> (f64, f64) {
     ((x.atan2(y) - zeta).to_degrees().rem_euclid(360.0), w.clamp(-1.0, 1.0).asin().to_degrees())
 }
 
+/// Azimuth of a position of date, degrees east of north, from a site at a given time.
+pub fn azimuth(ra: f64, dec: f64, latitude: f64, longitude_east: f64, unix_seconds: f64) -> f64 {
+    let days = unix_seconds / 86_400.0 + 2_440_587.5 - 2_451_545.0;
+    let hour_angle = (280.460_618_37 + 360.985_647_366_29 * days + longitude_east - ra).to_radians();
+    let (d, l) = (dec.to_radians(), latitude.to_radians());
+    let east = -d.cos() * hour_angle.sin();
+    let north = l.cos() * d.sin() - l.sin() * d.cos() * hour_angle.cos();
+    east.atan2(north).to_degrees().rem_euclid(360.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn azimuth_of_a_star_on_the_meridian() {
+        // At J2000.0 the sidereal time at Greenwich is 280.46 degrees.
+        let south = azimuth(280.460_618, 0.0, 51.5, 0.0, 946_728_000.0);
+        assert!((south - 180.0).abs() < 0.01, "{south}");
+        let west = azimuth(280.460_618 - 60.0, 0.0, 51.5, 0.0, 946_728_000.0);
+        assert!(west > 180.0 && west < 360.0, "{west}");
+    }
 
     #[test]
     fn matches_the_worked_example() {

@@ -22,7 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // A golden-angle spiral: even coverage, and the same positions on every run.
         let ra = (i as f64 * 137.507_764) % 360.0;
         let dec = (1.0 - 2.0 * (i as f64 + 0.5) / count as f64).asin().to_degrees();
-        let exposure = Exposure { ra, dec, seconds: a[8].parse()?, fwhm_arcsec: 2.8, light: true, seed: i as u64 + 1 };
+        let exposure = Exposure { ra, dec, seconds: a[8].parse()?, seed: i as u64 + 1, ..Default::default() };
         let image = render(&sky, &optics, &frame, &exposure);
         let file = Path::new(&a[1]).join(format!("frame{i:03}.fits"));
         std::fs::write(&file, write_u16(width, height, &image, &[Card::Number("FOCALLEN", optics.focal_length_mm)]))?;

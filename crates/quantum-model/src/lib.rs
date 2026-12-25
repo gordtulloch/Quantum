@@ -7,6 +7,14 @@ pub mod interface {
     pub const TELESCOPE: u32 = 1 << 0;
     pub const CCD: u32 = 1 << 1;
     pub const GUIDER: u32 = 1 << 2;
+    pub const FOCUSER: u32 = 1 << 3;
+    pub const FILTER: u32 = 1 << 4;
+    pub const DOME: u32 = 1 << 5;
+    pub const GPS: u32 = 1 << 6;
+    pub const WEATHER: u32 = 1 << 7;
+    pub const LIGHTBOX: u32 = 1 << 10;
+    pub const ROTATOR: u32 = 1 << 12;
+    pub const AUX: u32 = 1 << 15;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -19,6 +27,10 @@ pub enum State {
 }
 
 impl State {
+    pub fn parse(s: &str) -> Option<State> {
+        [State::Idle, State::Ok, State::Busy, State::Alert].into_iter().find(|v| v.as_str() == s)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             State::Idle => "Idle",
@@ -80,6 +92,15 @@ pub enum Kind {
     Number(Vec<NumberElement>),
     Switch { rule: Rule, elements: Vec<SwitchElement> },
     Blob(Vec<BlobElement>),
+    /// Status indicators. Always read-only; their values travel as state names.
+    Light(Vec<LightElement>),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LightElement {
+    pub name: String,
+    pub label: String,
+    pub state: State,
 }
 
 /// A new element value, from a client write or a driver update.
@@ -152,6 +173,21 @@ impl Property {
         Self::new(device, name, perm, Kind::Switch { rule, elements })
     }
 
+    pub fn light(device: &str, name: &str, elements: &[(&str, State)]) -> Self {
+        let elements = elements
+            .iter()
+            .map(|&(n, state)| LightElement { name: n.into(), label: n.into(), state })
+            .collect();
+        Self::new(device, name, Perm::ReadOnly, Kind::Light(elements))
+    }
+
+    pub fn text_value(&self, element: &str) -> Option<&str> {
+        match &self.kind {
+            Kind::Text(e) => e.iter().find(|e| e.name == element).map(|e| e.value.as_str()),
+            _ => None,
+        }
+    }
+
     pub fn blob(device: &str, name: &str, elements: &[&str]) -> Self {
         let elements = elements.iter().map(|n| BlobElement { name: (*n).into(), label: (*n).into() }).collect();
         Self::new(device, name, Perm::ReadOnly, Kind::Blob(elements))
@@ -218,6 +254,11 @@ impl Property {
                         e.value = v.clone();
                     }
                 }
+                (Kind::Light(e), Value::Text(v)) => {
+                    if let (Some(e), Some(state)) = (e.iter_mut().find(|e| &e.name == name), State::parse(v)) {
+                        e.state = state;
+                    }
+                }
                 (Kind::Switch { rule, elements }, Value::Switch(v)) => {
                     if *v && *rule != Rule::AnyOfMany {
                         elements.iter_mut().for_each(|e| e.on = false);
@@ -240,6 +281,7 @@ impl Property {
                 elements.iter().map(|e| (e.name.clone(), Value::Switch(e.on))).collect()
             }
             Kind::Blob(_) => Vec::new(),
+            Kind::Light(e) => e.iter().map(|e| (e.name.clone(), Value::Text(e.state.as_str().into()))).collect(),
         }
     }
 }

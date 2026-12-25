@@ -7,6 +7,9 @@ use std::io::BufRead;
 use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::{Message, protocol::WebSocketConfig};
 
+mod device;
+pub use device::{Device, Simple, Writes, run_device};
+
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 
 const TICK: Duration = Duration::from_millis(100);
@@ -49,6 +52,11 @@ impl Ctx {
             self.properties.remove(i);
             self.out.push(Out::Msg(DriverMsg::Delete { device: device.into(), property: Some(name.into()) }));
         }
+    }
+
+    /// Names of a device's defined properties.
+    pub fn names(&self, device: &str) -> Vec<String> {
+        self.properties.iter().filter(|p| p.device == device).map(|p| p.name.clone()).collect()
     }
 
     fn index(&self, device: &str, name: &str) -> Option<usize> {

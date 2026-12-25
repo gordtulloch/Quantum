@@ -24,21 +24,43 @@ pub struct Exposure {
     /// Pointing, degrees.
     pub ra: f64,
     pub dec: f64,
+    /// Camera angle, degrees; turns the field about its centre.
+    pub rotation: f64,
     pub seconds: f64,
     /// Star width in arc seconds.
     pub fwhm_arcsec: f64,
-    /// `false` renders a dark or bias frame.
+    /// The shutter is open: `false` renders a dark or bias frame.
     pub light: bool,
+    /// Fraction of light the filter passes.
+    pub throughput: f64,
+    /// Counts per second per pixel from a light panel over the aperture; it hides the sky.
+    pub panel_rate: f64,
+    /// Dark current, counts per second per pixel.
+    pub dark_rate: f64,
+    /// Amplification; 1 is the default gain.
+    pub gain: f64,
+    /// Bias level in counts.
+    pub bias: f64,
     pub seed: u64,
 }
 
-const BIAS: f64 = 1000.0;
+impl Default for Exposure {
+    fn default() -> Self {
+        Exposure {
+            ra: 0.0, dec: 0.0, rotation: 0.0, seconds: 1.0, fwhm_arcsec: 2.8, light: true,
+            throughput: 1.0, panel_rate: 0.0, dark_rate: 0.0, gain: 1.0, bias: 1000.0, seed: 1,
+        }
+    }
+}
+
 const READ_NOISE: f64 = 8.0;
 const SKY_PER_S: f64 = 20.0;
 const FAINTEST: f64 = 14.0;
 /// Counts per second from a magnitude 0 star through a 100 mm aperture.
 const ZERO_POINT: f64 = 2.0e8;
 const BETA: f64 = 2.5;
+/// Light lost in the extreme corners.
+const VIGNETTING: f64 = 0.25;
 
 /// Unbinned pixel position of a star, or `None` if it is behind the projection plane.
 pub fn project(star: &Star, ra: f64, dec: f64, scale_px_per_rad: f64, width: f64, height: f64) -> Option<(f64, f64)> {
@@ -55,24 +77,29 @@ pub fn project(star: &Star, ra: f64, dec: f64, scale_px_per_rad: f64, width: f64
 
 pub fn render(sky: &dyn StarCatalogue, optics: &Optics, frame: &Frame, e: &Exposure) -> Vec<u16> {
     let (w, h, bin) = (frame.width, frame.height, frame.binning.max(1) as f64);
+    let (sw, sh) = (frame.sensor_width as f64, frame.sensor_height as f64);
     let scale = optics.focal_length_mm / (optics.pixel_um / 1000.0);
     let mut random = Random::new(e.seed);
-    let background = if e.light { SKY_PER_S * e.seconds * bin * bin } else { 0.0 };
-    let mut image = vec![BIAS + background; w * h];
+    let panel = if e.light { e.panel_rate } else { 0.0 };
+    let glow = if !e.light { 0.0 } else if panel > 0.0 { panel } else { SKY_PER_S };
+    // Light reaching each pixel before vignetting.
+    let mut image = vec![glow * e.throughput * e.seconds * bin * bin; w * h];
 
-    if e.light {
-        let (sw, sh) = (frame.sensor_width as f64, frame.sensor_height as f64);
+    if e.light && panel <= 0.0 {
         let radius = (sw.hypot(sh) / 2.0 / scale).atan().to_degrees() * 1.05;
         let fwhm = (e.fwhm_arcsec / 206_265.0 * scale / bin).max(1.2);
         let alpha = fwhm / (2.0 * (2f64.powf(1.0 / BETA) - 1.0).sqrt());
         let area = (optics.aperture_mm / 100.0).powi(2);
+        let (sin, cos) = e.rotation.to_radians().sin_cos();
         for star in sky.cone(e.ra, e.dec, radius, FAINTEST) {
-            let Some((sx, sy)) = project(&star, e.ra, e.dec, scale, sw, sh) else { continue };
+            let Some((px, py)) = project(&star, e.ra, e.dec, scale, sw, sh) else { continue };
+            let (dx, dy) = (px - sw / 2.0, py - sh / 2.0);
+            let (sx, sy) = (sw / 2.0 + dx * cos - dy * sin, sh / 2.0 + dx * sin + dy * cos);
             let (cx, cy) = (sx / bin - frame.x as f64, sy / bin - frame.y as f64);
-            let flux = ZERO_POINT * area * e.seconds * 10f64.powf(-0.4 * star.magnitude);
+            let flux = ZERO_POINT * area * e.seconds * e.throughput * 10f64.powf(-0.4 * star.magnitude);
             // Moffat profile, normalised to the star's total flux.
             let peak = flux * (BETA - 1.0) / (std::f64::consts::PI * alpha * alpha);
-            let reach = (fwhm * 4.0).ceil() as i64;
+            let reach = (fwhm * if fwhm < 10.0 { 4.0 } else { 2.5 }).ceil() as i64;
             let (ix, iy) = (cx.floor() as i64, cy.floor() as i64);
             if ix + reach < 0 || iy + reach < 0 || ix - reach >= w as i64 || iy - reach >= h as i64 {
                 continue;
@@ -86,12 +113,18 @@ pub fn render(sky: &dyn StarCatalogue, optics: &Optics, frame: &Frame, e: &Expos
         }
     }
 
+    let dark = e.dark_rate * e.seconds * bin * bin;
+    let corner = (sw * sw + sh * sh) / 4.0;
     image
-        .into_iter()
-        .map(|v| {
+        .iter()
+        .enumerate()
+        .map(|(i, light)| {
+            let x = (frame.x as f64 + (i % w) as f64 + 0.5) * bin - sw / 2.0;
+            let y = (frame.y as f64 + (i / w) as f64 + 0.5) * bin - sh / 2.0;
+            let signal = (light * (1.0 - VIGNETTING * (x * x + y * y) / corner) + dark) * e.gain;
             // Shot noise on the signal plus read noise.
-            let noise = (READ_NOISE * READ_NOISE + (v - BIAS).max(0.0)).sqrt();
-            (v + random.gaussian() * noise).round().clamp(0.0, 65535.0) as u16
+            let noise = (READ_NOISE * READ_NOISE + signal.max(0.0)).sqrt() * e.gain.sqrt();
+            (e.bias + signal + random.gaussian() * noise).round().clamp(0.0, 65535.0) as u16
         })
         .collect()
 }
@@ -113,11 +146,22 @@ mod tests {
     fn light_has_stars_and_dark_does_not() {
         let optics = Optics { focal_length_mm: 500.0, aperture_mm: 100.0, pixel_um: 5.2 };
         let frame = Frame { x: 0, y: 0, width: 640, height: 480, binning: 1, sensor_width: 640, sensor_height: 480 };
-        let mut e = Exposure { ra: 80.0, dec: 10.0, seconds: 2.0, fwhm_arcsec: 3.0, light: true, seed: 1 };
+        let mut e = Exposure { ra: 80.0, dec: 10.0, seconds: 2.0, fwhm_arcsec: 3.0, ..Default::default() };
         let light = render(&SyntheticSky, &optics, &frame, &e);
         e.light = false;
         let dark = render(&SyntheticSky, &optics, &frame, &e);
         assert!(*light.iter().max().unwrap() > 5000);
         assert!(*dark.iter().max().unwrap() < 1100);
+    }
+
+    #[test]
+    fn panel_gives_a_vignetted_flat() {
+        let optics = Optics { focal_length_mm: 500.0, aperture_mm: 100.0, pixel_um: 5.2 };
+        let frame = Frame { x: 0, y: 0, width: 200, height: 200, binning: 1, sensor_width: 200, sensor_height: 200 };
+        let e = Exposure { panel_rate: 20_000.0, ..Default::default() };
+        let flat = render(&SyntheticSky, &optics, &frame, &e);
+        let (centre, corner) = (f64::from(flat[100 * 200 + 100]), f64::from(flat[0]));
+        assert!((19_000.0..23_000.0).contains(&centre), "{centre}");
+        assert!(corner < centre * 0.85, "{corner} {centre}");
     }
 }

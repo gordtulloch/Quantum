@@ -1,0 +1,10 @@
+[package]
+name = "simulators"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+quantum-driver.workspace = true
+quantum-sky.workspace = true

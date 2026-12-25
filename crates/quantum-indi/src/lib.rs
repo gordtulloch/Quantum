@@ -51,15 +51,20 @@ fn vector_type(k: &Kind) -> &'static str {
         Kind::Number(_) => "Number",
         Kind::Switch { .. } => "Switch",
         Kind::Blob(_) => "BLOB",
+        Kind::Light(_) => "Light",
     }
 }
 
 pub fn def_xml(p: &Property, timestamp: &str) -> String {
     let t = vector_type(&p.kind);
     let mut x = format!(
-        "<def{t}Vector device=\"{}\" name=\"{}\" label=\"{}\" group=\"{}\" state=\"{}\" perm=\"{}\" timeout=\"{}\" timestamp=\"{timestamp}\"",
-        escape(&p.device), escape(&p.name), escape(&p.label), escape(&p.group), p.state.as_str(), perm(p.perm), p.timeout
+        "<def{t}Vector device=\"{}\" name=\"{}\" label=\"{}\" group=\"{}\" state=\"{}\" timestamp=\"{timestamp}\"",
+        escape(&p.device), escape(&p.name), escape(&p.label), escape(&p.group), p.state.as_str()
     );
+    // Lights have no permission or timeout.
+    if !matches!(p.kind, Kind::Light(_)) {
+        let _ = write!(x, " perm=\"{}\" timeout=\"{}\"", perm(p.perm), p.timeout);
+    }
     if let Kind::Switch { rule: r, .. } = &p.kind {
         let _ = write!(x, " rule=\"{}\"", rule(*r));
     }
@@ -79,6 +84,9 @@ pub fn def_xml(p: &Property, timestamp: &str) -> String {
         }),
         Kind::Blob(es) => es.iter().for_each(|e| {
             let _ = write!(x, "<defBLOB name=\"{}\" label=\"{}\"/>", escape(&e.name), escape(&e.label));
+        }),
+        Kind::Light(es) => es.iter().for_each(|e| {
+            let _ = write!(x, "<defLight name=\"{}\" label=\"{}\">{}</defLight>", escape(&e.name), escape(&e.label), e.state.as_str());
         }),
     }
     let _ = writeln!(x, "</def{t}Vector>");
