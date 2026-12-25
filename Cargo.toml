@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "drivers/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+rust-version = "1.90"
+
+[workspace.dependencies]
+quantum-model = { path = "crates/quantum-model" }
+quantum-link = { path = "crates/quantum-link" }
+quantum-indi = { path = "crates/quantum-indi" }
+quantum-driver = { path = "crates/quantum-driver" }
+quantum-platform = { path = "crates/quantum-platform" }
+quantum-sky = { path = "crates/quantum-sky" }
