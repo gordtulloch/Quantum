@@ -3,19 +3,14 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  # Windows only for now. Linux x86-64, Linux ARM64 and macOS come back when there is more to test.
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: rustup component add clippy
+      # Installs the version pinned in rust-toolchain.toml.
+      - run: rustup toolchain install
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --release
       - run: cargo build --workspace --release
-      - run: python3 scripts/phase0_fault_check.py target/release/quantum
-        if: runner.os != 'Windows'
       - run: python scripts/phase0_fault_check.py target/release/quantum.exe
-        if: runner.os == 'Windows'

@@ -1,0 +1,5 @@
+# The same compiler and lints here and in the build workflow. Raise deliberately.
+[toolchain]
+channel = "1.96.0"
+components = ["clippy"]
+profile = "minimal"
