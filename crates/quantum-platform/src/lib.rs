@@ -75,3 +75,22 @@ impl Containment {
         Ok(child)
     }
 }
+
+/// Folder for the user's settings and downloads: `QUANTUM_CONFIG`, else `Quantum` in the user's
+/// configuration folder.
+pub fn config_dir() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    if let Some(dir) = std::env::var_os("QUANTUM_CONFIG") {
+        return Some(dir.into());
+    }
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+    };
+    Some(base?.join("Quantum"))
+}

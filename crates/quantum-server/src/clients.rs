@@ -1,7 +1,8 @@
 //! One reader and one writer task per INDI client.
 
 use crate::router::{Input, Outbound, timestamp};
-use crate::{log, verbosity};
+use crate::log::log;
+use crate::verbosity;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use quantum_indi::{XmlStream, escape};

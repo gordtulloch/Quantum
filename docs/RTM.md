@@ -65,6 +65,7 @@ Each SRS requirement maps to its design section, component, verification method 
 | `SIM-110` | MVP | 5.2 | Telescope simulator | Test | `TC-SIM-110` | Not started |
 | `SIM-200` | MVP | 5.3 | Camera simulator, `quantum-sky` | Test | `TC-SIM-200` | Not started |
 | `SIM-210` | MVP | 5.3 | Camera simulator, `quantum-sky` | Test | `TC-SIM-210` | Not started |
+| `SIM-215` | MVP | 5.3 | Camera simulator, `quantum-sky` | Test | `TC-SIM-215` | Not started |
 | `SIM-220` | MVP | 5.3 | Camera simulator, `quantum-sky` | Test | `TC-SIM-220` | Not started |
 | `SIM-230` | MVP | 5.3 | Camera simulator, `quantum-sky` | Test | `TC-SIM-230` | Not started |
 | `SIM-240` | MVP | 5.3 | Camera simulator, `quantum-sky` | Test | `TC-SIM-240` | Not started |
@@ -81,13 +82,13 @@ Each SRS requirement maps to its design section, component, verification method 
 | `SIM-440` | MVP | 5.5 | Simulator drivers | Test | `TC-SIM-440` | Not started |
 | `SIM-450` | MVP | 5.5 | Simulator drivers | Test | `TC-SIM-450` | Not started |
 | `SIM-460` | MVP | 5.5 | Simulator drivers | Test | `TC-SIM-460` | Not started |
-| `MGMT-010` | MVP | 4.7 | `quantum-server`, `quantumctl` | Test | `TC-MGMT-010` | Not started |
-| `MGMT-020` | MVP | 4.7 | `quantum-server`, `quantumctl` | Test | `TC-MGMT-020` | Not started |
-| `MGMT-030` | MVP | 4.7 | `quantum-server`, `quantumctl` | Test | `TC-MGMT-030` | Not started |
-| `MGMT-040` | MVP | 4.7 | `quantum-server`, `quantumctl` | Test | `TC-MGMT-040` | Not started |
-| `MGMT-050` | MVP | 4.7 | `quantum-server`, `quantumctl` | Test | `TC-MGMT-050` | Not started |
-| `MGMT-060` | MVP | 4.7 | `quantum-server`, `quantumctl` | Test | `TC-MGMT-060` | Not started |
-| `MGMT-070` | MVP | 4.7 | `quantum-server`, `quantumctl` | Inspection | `TC-MGMT-070` | Not started |
+| `MGMT-010` | MVP | 4.7 | `quantum-server` | Test | `TC-MGMT-010` | Passing |
+| `MGMT-020` | MVP | 4.7 | `quantum-server` | Test | `TC-MGMT-020` | Passing |
+| `MGMT-030` | MVP | 4.7 | `quantum-server` | Test | `TC-MGMT-030` | Passing |
+| `MGMT-040` | MVP | 4.7 | `quantum-server` | Test | `TC-MGMT-040` | Passing |
+| `MGMT-050` | MVP | 4.7 | `quantum-server` | Test | `TC-MGMT-050` | Passing |
+| `MGMT-060` | MVP | 4.7 | `quantum-server` | Test | `TC-MGMT-060` | Passing |
+| `MGMT-070` | MVP | 4.7 | `quantum-server` | Inspection | `TC-MGMT-070` | Written |
 | `MGMT-080` | MVP | 3.1, 4.7 | `quantumctl` | Test | `TC-MGMT-080` | Not started |
 | `MGMT-090` | MVP | 4.7 | `quantum-server`, `quantumctl` | Test | `TC-MGMT-090` | Not started |
 | `CLI-010` | MVP | 4.7 | `quantum-server` | Test | `TC-CLI-010` | Not started |
@@ -103,48 +104,61 @@ Each SRS requirement maps to its design section, component, verification method 
 | `GAL-030` | MVP | 9 | Packaging | Test | `TC-GAL-030` | Not started |
 | `GAL-040` | MVP | 9 | Packaging, driver registry | Test | `TC-GAL-040` | Not started |
 | `GAL-050` | MVP | 4.7 | `quantum-server` | Test | `TC-GAL-050` | Not started |
-| `GAL-060` | MVP | 4.7 | `quantum-server` | Test | `TC-GAL-060` | Not started |
-| `GAL-070` | MVP | 4.7 | `quantum-server` | Test | `TC-GAL-070` | Not started |
-| `GAL-080` | MVP | 4.7 | `quantum-server` | Test | `TC-GAL-080` | Not started |
+| `GAL-060` | MVP | 4.7 | `quantum-server` | Test | `TC-GAL-060` | Passing |
+| `GAL-070` | MVP | 4.7 | `quantum-server` | Test | `TC-GAL-070` | Passing |
+| `GAL-080` | MVP | 4.7 | `quantum-server` | Test | `TC-GAL-080` | Passing |
 | `GAL-090` | MVP | 9 | Packaging | Inspection | `TC-GAL-090` | Not started |
 | `HW-010` | MVP | 6 | Hardware drivers, `quantum-driver` | Test, Demonstration | `TC-HW-010` | Not started |
 | `HW-020` | MVP | 6 | Hardware drivers, `quantum-driver` | Test, Demonstration | `TC-HW-020` | Not started |
 | `HW-030` | MVP | 6 | Hardware drivers, `quantum-driver` | Test, Demonstration | `TC-HW-030` | Not started |
 | `HW-040` | MVP | 6 | Hardware drivers, `quantum-driver` | Test, Demonstration | `TC-HW-040` | Not started |
 | `HW-050` | MVP | 6 | Hardware drivers, `quantum-driver` | Test, Demonstration | `TC-HW-050` | Not started |
-| `HW-RF-010` | MVP | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-010` | Not started |
-| `HW-RF-020` | MVP | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-020` | Not started |
-| `HW-RF-030` | MVP | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-030` | Not started |
-| `HW-RF-040` | MVP | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-040` | Not started |
-| `HW-RF-050` | MVP | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-050` | Not started |
-| `HW-RF-060` | MVP | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-060` | Not started |
-| `HW-RF-070` | MVP | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-070` | Not started |
-| `HW-RF-080` | MVP | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-080` | Not started |
-| `HW-RF-090` | MVP | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-090` | Not started |
-| `HW-RF-100` | MVP | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-100` | Not started |
-| `HW-RF-110` | MVP | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-110` | Not started |
-| `HW-WX-010` | MVP | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-010` | Not started |
-| `HW-WX-020` | MVP | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-020` | Not started |
-| `HW-WX-030` | MVP | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-030` | Not started |
-| `HW-WX-040` | MVP | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-040` | Not started |
-| `HW-WX-050` | MVP | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-050` | Not started |
-| `HW-WX-060` | MVP | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-060` | Not started |
-| `HW-WX-070` | MVP | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-070` | Not started |
-| `HW-RN-010` | MVP | 6.3 | `indi_hydreon_rg11` | Test, Demonstration | `TC-HW-RN-010` | Not started |
-| `HW-RN-020` | MVP | 6.3 | `indi_hydreon_rg11` | Test, Demonstration | `TC-HW-RN-020` | Not started |
-| `HW-RN-030` | MVP | 6.3 | `indi_hydreon_rg11` | Test, Demonstration | `TC-HW-RN-030` | Not started |
-| `HW-RN-040` | MVP | 6.3 | `indi_hydreon_rg11` | Test, Demonstration | `TC-HW-RN-040` | Not started |
-| `HW-RN-050` | MVP | 6.3 | `indi_hydreon_rg11` | Test, Demonstration | `TC-HW-RN-050` | Not started |
+| `HW-ZC-010` | MVP | 6.0 | `indi_asi_ccd` | Test, Demonstration | `TC-HW-ZC-010` | Passing (simulated SDK) |
+| `HW-ZC-020` | MVP | 6.0 | `indi_asi_ccd` | Test, Demonstration | `TC-HW-ZC-020` | Passing (simulated SDK) |
+| `HW-ZC-030` | MVP | 6.0 | `indi_asi_ccd` | Test, Demonstration | `TC-HW-ZC-030` | Passing (simulated SDK) |
+| `HW-ZC-040` | MVP | 6.0 | `indi_asi_ccd` | Test, Demonstration | `TC-HW-ZC-040` | Passing (simulated SDK) |
+| `HW-ZC-050` | MVP | 6.0 | `indi_asi_ccd` | Test, Demonstration | `TC-HW-ZC-050` | Passing (simulated SDK) |
+| `HW-ZC-060` | MVP | 6.0 | `indi_asi_ccd` | Test, Demonstration | `TC-HW-ZC-060` | Written |
+| `HW-ZC-070` | MVP | 6.0 | `indi_asi_ccd` | Test, Demonstration | `TC-HW-ZC-070` | Passing (simulated SDK) |
+| `HW-ZW-010` | MVP | 6.0 | `indi_asi_wheel` | Test, Demonstration | `TC-HW-ZW-010` | Passing (simulated SDK) |
+| `HW-ZW-020` | MVP | 6.0 | `indi_asi_wheel` | Test, Demonstration | `TC-HW-ZW-020` | Passing (simulated SDK) |
+| `HW-ZW-030` | MVP | 6.0 | `indi_asi_wheel` | Test, Demonstration | `TC-HW-ZW-030` | Written |
+| `HW-RF-010` | Deferred | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-010` | Not started |
+| `HW-RF-020` | Deferred | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-020` | Not started |
+| `HW-RF-030` | Deferred | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-030` | Not started |
+| `HW-RF-040` | Deferred | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-040` | Not started |
+| `HW-RF-050` | Deferred | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-050` | Not started |
+| `HW-RF-060` | Deferred | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-060` | Not started |
+| `HW-RF-070` | Deferred | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-070` | Not started |
+| `HW-RF-080` | Deferred | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-080` | Not started |
+| `HW-RF-090` | Deferred | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-090` | Not started |
+| `HW-RF-100` | Deferred | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-100` | Not started |
+| `HW-RF-110` | Deferred | 6.1 | `indi_rolloffino` | Test, Demonstration | `TC-HW-RF-110` | Not started |
+| `HW-WX-010` | Deferred | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-010` | Not started |
+| `HW-WX-020` | Deferred | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-020` | Not started |
+| `HW-WX-030` | Deferred | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-030` | Not started |
+| `HW-WX-040` | Deferred | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-040` | Not started |
+| `HW-WX-050` | Deferred | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-050` | Not started |
+| `HW-WX-060` | Deferred | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-060` | Not started |
+| `HW-WX-070` | Deferred | 6.2 | `indi_argentweather` | Test, Demonstration | `TC-HW-WX-070` | Not started |
+| `HW-RN-010` | Deferred | 6.3 | `indi_hydreon_rg11` | Test, Demonstration | `TC-HW-RN-010` | Not started |
+| `HW-RN-020` | Deferred | 6.3 | `indi_hydreon_rg11` | Test, Demonstration | `TC-HW-RN-020` | Not started |
+| `HW-RN-030` | Deferred | 6.3 | `indi_hydreon_rg11` | Test, Demonstration | `TC-HW-RN-030` | Not started |
+| `HW-RN-040` | Deferred | 6.3 | `indi_hydreon_rg11` | Test, Demonstration | `TC-HW-RN-040` | Not started |
+| `HW-RN-050` | Deferred | 6.3 | `indi_hydreon_rg11` | Test, Demonstration | `TC-HW-RN-050` | Not started |
 | `CHAIN-010` | P2 | 7 | `quantum-indi`, `quantum-server` | Test | `TC-CHAIN-010` | Not started |
 | `CHAIN-020` | P2 | 7 | `quantum-indi`, `quantum-server` | Test | `TC-CHAIN-020` | Not started |
-| `UI-010` | P3 | 7 | Server manager | Test | `TC-UI-010` | Not started |
+| `UI-010` | MVP | 7 | `manager` | Test | `TC-UI-010` | Passing |
+| `UI-020` | MVP | 7 | `manager` | Test | `TC-UI-020` | Passing |
+| `UI-030` | MVP | 7 | `manager` | Test | `TC-UI-030` | Passing |
+| `UI-040` | MVP | 7 | `manager` | Test | `TC-UI-040` | Passing |
 | `NFR-COMPAT-010` | MVP | 10, 11 | All | Demonstration | `TC-NFR-COMPAT-010` | Not started |
 | `NFR-COMPAT-020` | MVP | 5.1, 10 | Test suite | Test | `TC-NFR-COMPAT-020` | Not started |
 | `NFR-PERF-010` | MVP | 4.2 | `quantum-indi` | Test | `TC-NFR-PERF-010` | Not started |
 | `NFR-PERF-020` | MVP | 10 | All | Test | `TC-NFR-PERF-020` | Not started |
 | `NFR-REL-010` | MVP | 10 | All | Test | `TC-NFR-REL-010` | Not started |
 | `NFR-REL-020` | MVP | 4.2 | `quantum-indi` | Test | `TC-NFR-REL-020` | Not started |
-| `NFR-REL-030` | MVP | 6, 10 | Hardware drivers | Demonstration | `TC-NFR-REL-030` | Not started |
+| `NFR-REL-030` | MVP | 6, 10 | ZWO drivers | Demonstration | `TC-NFR-REL-030` | Not started |
 | `NFR-PORT-010` | MVP | 9 | CI | Inspection | `TC-NFR-PORT-010` | Not started |
 | `NFR-PORT-020` | MVP | 4.8, 9 | `quantum-platform` | Test | `TC-NFR-PORT-020` | Not started |
 | `NFR-SEC-010` | MVP | 8 | `quantum-server` | Test | `TC-NFR-SEC-010` | Not started |
@@ -158,9 +172,9 @@ Each SRS requirement maps to its design section, component, verification method 
 
 | Priority | Requirements |
 |---|---|
-| MVP | 131 |
+| MVP | 123 |
 | P2 | 3 |
-| P3 | 1 |
-| **Total** | **135** |
+| Deferred | 23 |
+| **Total** | **149** |
 
 Every SRS requirement appears once. Regenerate or update this table whenever the SRS changes.

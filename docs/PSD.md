@@ -40,14 +40,14 @@ Quantum is a **new implementation**, not a port. It keeps compatibility with IND
 | G6 | Writing a driver requires only the driver framework, with no knowledge of the INDI protocol |
 | G7 | A crashed driver does not take down the server or other drivers |
 | G8 | Run standalone as a drop-in replacement for `indiserver`, with no dependence on Galileo |
-| G9 | Version 1 operates real observatory safety equipment: the roll-off roof, weather station and rain sensor (Section 8.2) |
+| G9 | Version 1 operates real imaging equipment that can be tested on the bench: ZWO ASI cameras and EFW filter wheels (Section 8.2) |
 
 ## 5. Non-Goals (Explicitly Out of Scope)
 
 - **No running existing INDI drivers.** They use the XML driver interface and INDI's C++ library. A remote `indiserver` can still be chained (Section 8, `CHAIN`).
 - **No source or API compatibility** with `libindi`.
 - **No INDIGO support.**
-- **No other hardware drivers in version 1** (no mounts, cameras or focusers) beyond the three in Section 8.2.
+- **No other hardware drivers in version 1** (no mounts or focusers, and no cameras or filter wheels of other makes) beyond those in Section 8.2.
 - **No spectrograph, sky quality meter, input/output, alignment correction or dust cover simulators** in version 1. The radio receiver simulator is also left out.
 - **No separate guide-camera simulator** (Section 8.1).
 - **No client application.** KStars, Galileo and others fill that role.
@@ -144,9 +144,9 @@ Every change is built and tested on all four. macOS signing and notarization nee
 | `MGMT` | Management | REST API and command-line tool; driver profiles | MVP |
 | `CLI` | Standalone Server | Section 6.2: `indiserver`-compatible command line, driver names and control pipe | MVP |
 | `GAL` | Galileo Integration | Section 6.3: Windows package, signed index entry, driver description files, plugin control interface | MVP |
-| `UI` | Server Manager | Standalone graphical or web front end to `MGMT` | Later |
+| `UI` | Server Manager | Web front end to `MGMT`, on this computer only | MVP |
 | `CHAIN` | Server Chaining | Connect to a remote `indiserver` or Quantum server and expose its devices | Phase 2 |
-| `HW` | Hardware Drivers | Roof, weather station and rain sensor (Section 8.2); USB, vendor-camera and further drivers later | MVP (the three); Phase 2 onward (others) |
+| `HW` | Hardware Drivers | ZWO camera and filter wheel (Section 8.2); further drivers later | MVP (ZWO); Phase 2 onward (others) |
 
 ### 8.1 Version 1 Simulators
 
@@ -168,21 +168,16 @@ The simulators behave as one observatory: camera images reflect where the telesc
 
 ### 8.2 Version 1 Hardware Drivers
 
-Each is rewritten in Rust from the existing INDI driver, keeping its device name and properties.
+Devices that are on the bench, so every change can be tried on real hardware.
 
-| Device | Source driver | Connection | Source size | Source licence |
-|---|---|---|---|---|
-| Roll-off roof (Arduino controller) | [`indi-rolloffino`](https://github.com/indilib/indi-3rdparty/tree/master/indi-rolloffino) | USB serial or Wi-Fi | About 1,300 lines | LGPL 2.1 or later |
-| Argent Data ADS-WS1 weather station | [`indi-argentweather`](https://github.com/gordtulloch/indi-argentweather) | Serial, 2400 baud | About 350 lines | GPL 2 or later (file headers) |
-| Hydreon RG-11 rain sensor (through an Arduino Nano) | [`indi-hydreon`](https://github.com/gordtulloch/indi-hydreon) | USB serial, 9600 baud | About 180 lines | GPL 2 or later |
+| Device | Reference driver | Maker's library | First tested on |
+|---|---|---|---|
+| ZWO ASI camera | `indi_asi_ccd` ([`indi-asi`](https://github.com/indilib/indi-3rdparty/tree/master/indi-asi)) | ASI Camera SDK 1.42 (`ASICamera2.dll`) | ASI183MM Pro |
+| ZWO EFW filter wheel | `indi_asi_wheel` | EFW SDK 1.8.6 (`EFW_filter.dll`) | EFW |
 
-All three licences allow translation into a GPL-3.0 program. The Arduino sketches are not changed.
+The drivers are written in Rust, using the reference drivers as examples, and keep their program and property names. ZWO's libraries are loaded when a driver starts and are not stored in this repository; whether a release may include them is for the packaging work to settle from ZWO's licence. A camera also needs ZWO's Windows camera driver.
 
-**Roof safety.** This driver moves a real roof, so the SRS must define:
-
-- **Mount interlock.** The roof must not close onto an unparked telescope. The driver can only check a mount that Quantum can see. A mount connected some other way, such as a Seestar over Alpaca, is invisible to it, so Galileo or the roof hardware must enforce the interlock there.
-- **Loss of contact** with the controller, or a driver or server restart, during movement. A restart must never move the roof by itself.
-- **Unknown is unsafe.** A silent or unreadable weather station or rain sensor reports unsafe, never the last good reading.
+**Deferred.** The roll-off roof, Argent ADS-WS1 weather station and Hydreon RG-11 rain sensor were planned for version 1. They are installed in the observatory, where they already run under an INDI server, and cannot conveniently be tested. Their requirements are kept in the SRS for later.
 
 ## 9. Non-Functional Requirement Domains
 
@@ -202,10 +197,10 @@ All three licences allow translation into a GPL-3.0 program. The Arduino sketche
 | Galileo user on Windows (primary) | Install and run from the plugin, with nothing else to set up |
 | Client application developer (including Galileo) | A realistic set of devices to test against on Windows |
 | Driver author | A small, clear framework and documented interface |
-| Observatory operator | Dependable roof and weather safety from version 1 |
+| Observatory operator | Dependable roof and weather safety, when those drivers are taken up |
 | Astrophotographer (Phase 2 onward) | Reliable control of mounts and cameras without Linux |
 
-Version 1 runs the observatory's roof and weather safety on real equipment. Imaging is simulated only; real mounts and cameras start in Phase 2.
+Version 1 runs ZWO cameras and filter wheels; everything else is simulated. Real mounts and further hardware start in Phase 2.
 
 ## 11. Assumptions and Constraints
 
@@ -261,7 +256,7 @@ Clients that only run on the same machine as `indiserver`, or that start `indise
 |---|---|---|
 | Clients behave differently against Quantum (I1) | High | Phase 0 compatibility test; recorded-session tests |
 | Camera simulator grows into a project of its own (I2) | Medium-High | Define "good enough" as: autofocus, plate solve and guide all succeed |
-| A roof driver fault damages equipment or leaves it exposed to weather | High | Safety requirements in Section 8.2; fault testing with the roof supervised; a hardware limit and manual control that do not depend on Quantum |
+| A change in ZWO's libraries breaks the drivers | Medium | Pinned SDK versions; declarations checked against the headers; a simulated SDK for automated tests and a bench check for the real one |
 | Single maintainer capacity | Medium | Narrow scope; phase hardware support |
 
 ## 14. Phasing and Success Criteria
@@ -269,8 +264,8 @@ Clients that only run on the same machine as `indiserver`, or that start `indise
 | Phase | Content | Exit criterion |
 |---|---|---|
 | 0 — Compatibility proof | Server, `LINK`, minimal telescope and camera simulators | KStars and Galileo both connect, slew and receive an image, on all four platforms |
-| 1 — Version 1 | All simulators (Section 8.1), the three hardware drivers (Section 8.2), `SNOOP`, `MGMT`; Windows package and plugin support; builds for the other three platforms | On a clean Windows PC, a user installs through the Galileo plugin and completes a simulated session (slew, focus, plate solve, guide, capture), and the same session succeeds from KStars against a standalone install without Galileo; the roof, weather and rain drivers run unattended overnight on real equipment |
-| 2 | Mount, camera and other hardware drivers, `CHAIN`, `UI` | An unattended overnight imaging session on real equipment |
+| 1 — Version 1 | All simulators (Section 8.1), the ZWO drivers (Section 8.2), `SNOOP`, `MGMT`, `UI`; Windows package and plugin support; builds for the other three platforms | On a clean Windows PC, a user installs through the Galileo plugin and completes a simulated session (slew, focus, plate solve, guide, capture), and the same session succeeds from KStars against a standalone install without Galileo; the ZWO drivers run unattended overnight on real equipment |
+| 2 | Mount, observatory and other hardware drivers, `CHAIN` | An unattended overnight imaging session on real equipment |
 
 ## 15. Open Decisions
 

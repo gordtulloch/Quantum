@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="quantum-key" content="{{ key }}">
+<title>Quantum server</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+<main>
+  <h1>Quantum server</h1>
+
+  <section class="bar">
+    <span id="state" class="badge">…</span>
+    <span id="detail" class="muted"></span>
+    <span class="grow"></span>
+    <button id="start" disabled>Start</button>
+    <button id="stop" disabled>Stop</button>
+  </section>
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <section class="options">
+    <label title="The port INDI clients connect to. 7624 is the INDI standard. The management API uses the next one up.">
+      Port <input id="port" type="number" min="1024" max="65534"></label>
+    <label title="Off: the server keeps running after this manager is closed. On: closing the manager stops it.">
+      <input id="stop_with_page" type="checkbox"> Stop the server when this manager closes</label>
+    <label title="Start the server with the selected drivers whenever the manager starts.">
+      <input id="auto_start" type="checkbox"> Start the server with the manager</label>
+  </section>
+
+  <section class="chooser">
+    <div>
+      <h2>Available drivers</h2>
+      <input id="search" type="search" placeholder="Search" aria-label="Search drivers">
+      <select id="available" multiple size="14" title="Double-click to add"></select>
+    </div>
+    <div class="arrows">
+      <button id="add" title="Add the highlighted drivers">&#9654;</button>
+      <button id="remove" title="Remove the highlighted drivers">&#9664;</button>
+    </div>
+    <div>
+      <h2>Selected drivers</h2>
+      <select id="selected" multiple size="16" title="Double-click to remove"></select>
+    </div>
+  </section>
+  <p class="muted">The selection is remembered. While the server runs, adding or removing a driver starts or stops it.</p>
+
+  <h2>Running drivers</h2>
+  <table>
+    <thead><tr><th>Driver</th><th>State</th><th>Devices</th><th>Restarts</th><th></th></tr></thead>
+    <tbody id="running"></tbody>
+  </table>
+
+  <h2>Log</h2>
+  <pre id="log" tabindex="0"></pre>
+  <p class="muted">To use a device, point an INDI client such as Galileo at this computer and the port above, then connect the device there.</p>
+</main>
+</body>
+</html>

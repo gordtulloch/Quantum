@@ -22,6 +22,8 @@ pub trait Driver: Send {
     fn write(&mut self, ctx: &mut Ctx, device: &str, property: &str, values: &Values);
     fn snoop(&mut self, _ctx: &mut Ctx, _property: &Property) {}
     fn snoop_gone(&mut self, _ctx: &mut Ctx, _device: &str, _property: &str) {}
+    /// The server has asked the driver to leave: release the hardware.
+    fn stop(&mut self, _ctx: &mut Ctx) {}
     /// Called about every 100 ms with the time since the previous call.
     fn tick(&mut self, ctx: &mut Ctx, dt: f64);
 }
@@ -185,7 +187,10 @@ async fn serve(driver: &mut impl Driver, url: &str, token: &str) -> Result<(), E
     loop {
         tokio::select! {
             frame = ws.next() => {
-                let Some(frame) = frame else { return Ok(()) };
+                let Some(frame) = frame else {
+                    driver.stop(&mut ctx);
+                    return Ok(());
+                };
                 let Message::Text(text) = frame? else { continue };
                 match serde_json::from_str::<ServerMsg>(&text)? {
                     ServerMsg::Welcome => driver.start(&mut ctx),
@@ -194,7 +199,10 @@ async fn serve(driver: &mut impl Driver, url: &str, token: &str) -> Result<(), E
                     ServerMsg::Snoop { property } => driver.snoop(&mut ctx, &property),
                     ServerMsg::SnoopGone { device, property } => driver.snoop_gone(&mut ctx, &device, &property),
                     ServerMsg::Ping => ctx.out.push(Out::Msg(DriverMsg::Pong)),
-                    ServerMsg::Shutdown => return Ok(()),
+                    ServerMsg::Shutdown => {
+                        driver.stop(&mut ctx);
+                        return Ok(());
+                    }
                 }
             }
             _ = ticker.tick() => {

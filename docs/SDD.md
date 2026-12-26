@@ -152,19 +152,19 @@ A driver implements a `Driver` trait and one trait per device type it offers (`T
 
 ### 4.7 Management and command line
 
-REST is served on loopback, default port 7625. If that port is busy, another is chosen and recorded in the state file.
+REST (`axum`) is served on loopback, by default on the client port plus one (7625); `--api-port` changes it and 0 turns it off. A port in use is an error.
 
 | Method and path (`/api/v1`) | Purpose |
 |---|---|
 | `GET /health` | Liveness; no token |
-| `GET /info` | Product `quantum`, version, ports |
-| `GET /drivers` | Available and running drivers, state, devices |
-| `POST /drivers/{name}/start`, `/stop`, `/restart` | Control |
-| `GET /log`, `GET /log/stream` | Recent entries; live follow |
-| `GET /profiles`, `PUT /profiles/{name}`, `POST /profiles/{name}/start` | Profiles |
+| `GET /status` | Product, version, process, ports, uptime |
+| `GET /drivers` | Available drivers, with label and group |
+| `GET /drivers/running` | State, process, restarts and devices of each |
+| `POST /drivers/{name}`, `DELETE /drivers/{name}`, `POST /drivers/{name}/restart` | Start, stop, restart |
+| `GET /log?after=<n>` | Lines after number `n`; a caller follows the log by repeating |
 | `POST /shutdown` | Clean shutdown |
 
-The token is random, created at start-up and written to a file readable only by the current user (an access-control list on Windows, mode 0600 elsewhere). A **state file** per client port records process ID, ports and token file, which lets a later program find and adopt a detached server (`GAL-060`). A stale file is recognised because `/health` does not answer.
+The token is random, created at start-up, and written with the process ID and ports to `server-<port>.json` in the user's configuration folder (private under the profile on Windows, mode 0600 elsewhere). That file lets a later program find and adopt a detached server (`GAL-060`); it is removed on a clean exit, and a stale one is recognised because the server does not answer. `--stop-with-parent` makes the server exit when its standard input closes (`GAL-070`). Profiles (`MGMT-090`) and `quantumctl` are not built.
 
 **Control pipe.** `-f <path>` creates a FIFO on Linux and macOS. On Windows the value names a pipe (`\\.\pipe\<name>`), restricted to the current user. Both feed the same line parser as the API.
 
@@ -208,6 +208,8 @@ Keeps a true pointing and a reported pointing. Slews move at configured rates; t
 6. Add sky background, dark current, bias, vignetting, read noise and shot noise. Flats take their level from the light panel.
 7. Write 16-bit FITS with pointing, focal length, pixel size, binning, temperature, filter and timestamps.
 
+A colour sensor is an RGGB mosaic: each pixel takes its colour's sensitivity, the filter's passband and the star's colour. Binned frames are monochrome.
+
 A random seed is configurable so tests are repeatable.
 
 **Guiding.** Pulses sent to the telescope move both cameras. Pulses sent to the guide camera (its own guide port) change an offset that it publishes and both cameras apply.
@@ -216,9 +218,9 @@ A random seed is configurable so tests are repeatable.
 
 `trait StarCatalogue { fn cone(centre, radius, faintest) -> Stars }`
 
-A build tool converts Tycho-2 into a binary file divided into sky cells, with about 10 bytes per star (position and magnitude). Proper motion is ignored: acceptable for simulation, and to be confirmed by the plate-solving test (SRS O3). The same format holds the Gaia subset.
+A build tool converts Tycho-2 into a binary file divided into sky cells, with 11 bytes per star (position, magnitude and colour). Proper motion is ignored: acceptable for simulation, and to be confirmed by the plate-solving test (SRS O3). The same format holds the Gaia subset.
 
-`quantumctl catalogue fetch-gaia --limit <mag>` shows the licence, requires typed confirmation, queries ESA's Gaia archive in sky tiles with resume, converts the result and stores it with its attribution. It is never run automatically.
+`quantum-gaia` (a separate program; it may later be reached through `quantumctl`) shows the licence, requires typed confirmation, queries ESA's Gaia archive, converts the result and stores it in the user's configuration folder. It fetches either a circle (default magnitude 15) or the whole sky in HEALPix tiles (default 13), splitting any tile over the archive's 50,000-row reply limit and keeping finished tiles so a download can resume. It is never run automatically. The camera uses it when `SIM_CATALOGUE` selects Gaia, shows the attribution, and falls back to Tycho-2 where the download has no stars.
 
 ### 5.5 Other simulators
 
@@ -228,7 +230,13 @@ Filter wheel, focuser, rotator, dome and light panel are timed state machines wi
 
 ## 6. Hardware Drivers
 
-All three use the `Transport` trait, run unchanged against `FakeTransport`, and never write to a device on connection except to query it.
+### 6.0 ZWO camera and filter wheel
+
+Crate `drivers/zwo`, programs `indi_asi_ccd` and `indi_asi_wheel`. `sdk` declares the parts of ZWO's C interfaces that are used and loads the libraries with `libloading` from beside the program (or `QUANTUM_ZWO_SDK`), never from the system search path, so that building needs no SDK. Each library sits behind a trait, with a simulated implementation (`QUANTUM_ZWO_FAKE=1`; device names end "(simulated)").
+
+A device opens its hardware before connecting (`Device::open`); failure leaves it disconnected with a message. The server's shutdown message closes it. Exposures are started and then polled on the driver's tick, so abort and temperature readings work meanwhile. Connecting reads the cooler and wheel position and changes neither (`HW-050`).
+
+The sections below are the design of the deferred observatory drivers.
 
 ### 6.1 Roll-off roof
 
@@ -264,9 +272,11 @@ On opening, wait for the Arduino to reset, then discard input. Each poll: discar
 
 ---
 
-## 7. Server Chaining and Manager (Phase 2 and later)
+## 7. Server Chaining (Phase 2 and later) and Manager
 
-Chaining uses `quantum-indi` in client mode to present a remote server's devices through the same Router, as a driver session without a process. The server manager will be a client of the REST API only.
+Chaining uses `quantum-indi` in client mode to present a remote server's devices through the same Router, as a driver session without a process. 
+
+The manager (`manager/`, Python and Flask) is a client of the REST API only, and starts the `quantum` program itself. It asks `quantum --list-drivers` what is installed. It listens on 127.0.0.1, rejects other host names, and requires a per-run key, sent only to its own page, on every request to its interface; the server's token never reaches the browser.
 
 ---
 
@@ -298,7 +308,7 @@ Chaining uses `quantum-indi` in client mode to present a remote server's devices
 | Component | Drivers with `FakeTransport` and the test harness; server with fake drivers and clients |
 | Conformance | Recorded sessions from the reference server and simulators, compared ignoring timestamps |
 | System | Server with all drivers; supervisor fault injection; 12-hour soak |
-| Manual | Named clients; installation on a clean Windows PC; real roof, weather station and rain sensor |
+| Manual | Named clients; installation on a clean Windows PC; ZWO camera and filter wheel (`scripts/zwo_check.py`) |
 
 ---
 

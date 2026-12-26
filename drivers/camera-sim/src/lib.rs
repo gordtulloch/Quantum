@@ -22,20 +22,23 @@ pub struct Profile {
     pub aperture_mm: f64,
     /// The guide camera has a guide port and takes no accessories.
     pub guider: bool,
+    /// Has a colour filter array, which the user can switch off.
+    pub colour: bool,
 }
 
 /// The sensor of a ZWO ASI533 behind a 62 mm, 400 mm refractor.
 pub const MAIN: Profile = Profile {
     device: "CCD Simulator", exec: "indi_simulator_ccd",
-    width: 3008, height: 3008, pixel_um: 3.76, focal_length_mm: 400.0, aperture_mm: 62.0, guider: false,
+    width: 3008, height: 3008, pixel_um: 3.76, focal_length_mm: 400.0, aperture_mm: 62.0, guider: false, colour: true,
 };
 pub const GUIDE: Profile = Profile {
     device: "Guide Simulator", exec: "indi_simulator_guide",
-    width: 752, height: 580, pixel_um: 4.65, focal_length_mm: 240.0, aperture_mm: 60.0, guider: true,
+    width: 752, height: 580, pixel_um: 4.65, focal_length_mm: 240.0, aperture_mm: 60.0, guider: true, colour: false,
 };
 
 const SEEING_ARCSEC: f64 = 2.8;
 const CATALOGUE: &str = "tycho2.qstars";
+const GAIA_CREDIT: &str = "Star data: ESA Gaia DR3 (ESA/Gaia/DPAC), CC BY-NC 3.0 IGO, non-commercial use only";
 const AMBIENT: f64 = 20.0;
 /// Degrees Celsius per second.
 const COOLING_RATE: f64 = 1.0;
@@ -66,7 +69,27 @@ fn load_sky() -> (Box<dyn StarCatalogue>, Option<String>) {
     }
 }
 
-/// Fraction of starlight a filter passes, judged by its name.
+/// `QUANTUM_GAIA`, or where `quantum-gaia` puts its download.
+fn gaia_path() -> Option<PathBuf> {
+    std::env::var_os("QUANTUM_GAIA")
+        .map(PathBuf::from)
+        .or_else(|| Some(quantum_platform::config_dir()?.join("gaia.qstars")))
+}
+
+/// What the red, green and blue pixels of a colour sensor receive through a filter.
+fn colour_passband(filter: &str) -> [f64; 3] {
+    match filter.to_ascii_lowercase().as_str() {
+        "red" | "r" => [1.0, 0.08, 0.03],
+        "green" | "g" => [0.1, 1.0, 0.2],
+        "blue" | "b" => [0.03, 0.15, 1.0],
+        "h_alpha" | "ha" | "sii" => [0.03, 0.003, 0.002],
+        "oiii" => [0.001, 0.025, 0.02],
+        "lpr" => [0.7; 3],
+        _ => [1.0; 3],
+    }
+}
+
+/// Fraction of starlight a filter passes to a monochrome sensor, judged by its name.
 fn throughput(filter: &str) -> f64 {
     let name = filter.to_ascii_lowercase();
     if ["alpha", "h_a", "ha", "oiii", "sii"].iter().any(|n| name == *n || (n.len() > 2 && name.contains(n))) {
@@ -113,6 +136,8 @@ struct Camera {
     cooling_to: Option<f64>,
     frames: u64,
     sky: Box<dyn StarCatalogue>,
+    /// Loaded when first chosen.
+    gaia: Option<FileCatalogue>,
     /// Why the invented sky is in use, if it is.
     sky_warning: Option<String>,
 }
@@ -126,7 +151,7 @@ impl Camera {
     fn new(profile: Profile, sky: Box<dyn StarCatalogue>, sky_warning: Option<String>) -> Self {
         Camera {
             profile, seen: Observatory::default(), pending: None, guiding: (0.0, 0.0), publish_offset_needed: false,
-            cooling_to: None, frames: 0, sky, sky_warning,
+            cooling_to: None, frames: 0, sky, gaia: None, sky_warning,
         }
     }
 
@@ -206,8 +231,10 @@ impl Camera {
         let (ra, dec) = to_j2000(ra, dec, centuries(since_1970));
         self.frames += 1;
         let seconds = if kind == "Bias" { 0.0 } else { pending.seconds };
+        let bayer = self.profile.colour && ctx.is_on(d, "SIM_SENSOR", "SENSOR_COLOUR");
         let exposure = Exposure {
             ra, dec,
+            bayer: bayer.then(|| self.filter().map_or([1.0; 3], colour_passband)),
             rotation: self.seen.rotation,
             seconds,
             fwhm_arcsec: SEEING_ARCSEC.hypot(defocus).min(60.0),
@@ -220,11 +247,24 @@ impl Camera {
             bias: offset * 10.0,
             seed: self.frames ^ (u64::from(std::process::id()) << 32),
         };
+        // Gaia if chosen and it covers this field; a partial download does not cover everything.
+        let gaia = self.gaia.as_ref().filter(|g| {
+            ctx.is_on(d, "SIM_CATALOGUE", "CATALOGUE_GAIA") && !g.cone(ra, dec, 0.5, 16.0).is_empty()
+        });
+        let source = match (gaia, self.sky_warning.is_some()) {
+            (Some(_), _) => "Quantum (Gaia DR3: ESA/Gaia/DPAC)",
+            (None, false) => "Quantum (Tycho-2)",
+            (None, true) => "Quantum (invented sky)",
+        };
+        let sky: &dyn StarCatalogue = match gaia {
+            Some(gaia) => gaia,
+            None => self.sky.as_ref(),
+        };
         // A flat without a panel is a twilight sky: no stars.
         let image = if kind == "Flat" && !self.seen.panel_on {
             render(&NoStars, &optics, &frame, &exposure)
         } else {
-            render(self.sky.as_ref(), &optics, &frame, &exposure)
+            render(sky, &optics, &frame, &exposure)
         };
         let date = timestamp(pending.started);
         let mut cards = vec![
@@ -245,8 +285,14 @@ impl Camera {
             Card::Number("ROTATANG", self.seen.rotation),
             Card::Text("INSTRUME", d),
             Card::Text("DATE-OBS", &date),
-            Card::Text("SWCREATE", if self.sky_warning.is_some() { "Quantum (invented sky)" } else { "Quantum (Tycho-2)" }),
+            Card::Text("SWCREATE", source),
         ];
+        if bayer && binning == 1 {
+            cards.push(Card::Text("BAYERPAT", "RGGB"));
+            // A subframe starting on an odd row or column shifts the pattern.
+            cards.push(Card::Integer("XBAYROFF", (frame.x % 2) as i64));
+            cards.push(Card::Integer("YBAYROFF", (frame.y % 2) as i64));
+        }
         let image_type = format!("{kind} Frame");
         cards.push(Card::Text("IMAGETYP", &image_type));
         if let Some(filter) = self.filter() {
@@ -258,6 +304,32 @@ impl Camera {
         let fits = write_u16(frame.width, frame.height, &image, &cards);
         ctx.blob(d, "CCD1", "CCD1", ".fits", fits);
         ctx.set_numbers(d, "CCD_EXPOSURE", State::Ok, &[("CCD_EXPOSURE_VALUE", 0.0)]);
+    }
+
+    fn define_cfa(&self, ctx: &mut Ctx) {
+        ctx.define(Property::text(self.profile.device, "CCD_CFA", Perm::ReadOnly,
+            &[("CFA_OFFSET_X", "0"), ("CFA_OFFSET_Y", "0"), ("CFA_TYPE", "RGGB")]));
+    }
+
+    fn choose_catalogue(&mut self, ctx: &mut Ctx, values: &Values) {
+        let d = self.profile.device;
+        if values.on("CATALOGUE_GAIA") && self.gaia.is_none() {
+            let loaded = gaia_path()
+                .ok_or_else(|| "no configuration folder".to_string())
+                .and_then(|p| FileCatalogue::open(&p).map_err(|e| format!("{}: {e}", p.display())));
+            match loaded {
+                Ok(catalogue) => self.gaia = Some(catalogue),
+                Err(e) => {
+                    ctx.message(d, format!("[ERROR] No Gaia data ({e}). Run quantum-gaia to download it"));
+                    ctx.set_switches(d, "SIM_CATALOGUE", State::Alert, &[("CATALOGUE_TYCHO", true)]);
+                    return;
+                }
+            }
+        }
+        ctx.update(d, "SIM_CATALOGUE", State::Ok, values);
+        if values.on("CATALOGUE_GAIA") {
+            ctx.message(d, GAIA_CREDIT);
+        }
     }
 
     fn publish_offset(&self, ctx: &mut Ctx) {
@@ -336,6 +408,11 @@ impl Device for Camera {
             ("ACTIVE_FOCUSER", FOCUSER), ("ACTIVE_FILTER", WHEEL),
         ]));
         ctx.define(Property::blob(d, "CCD1", &["CCD1"]));
+        ctx.define(Property::switch(d, "SIM_CATALOGUE", RW, OneOfMany, &[("CATALOGUE_TYCHO", true), ("CATALOGUE_GAIA", false)]));
+        if p.colour {
+            ctx.define(Property::switch(d, "SIM_SENSOR", RW, OneOfMany, &[("SENSOR_COLOUR", true), ("SENSOR_MONO", false)]));
+            self.define_cfa(ctx);
+        }
         if p.guider {
             ctx.define(Property::number(d, "TELESCOPE_TIMED_GUIDE_NS", RW, &[
                 ("TIMED_GUIDE_N", "%g", 0.0, 60000.0, 0.0), ("TIMED_GUIDE_S", "%g", 0.0, 60000.0, 0.0),
@@ -367,7 +444,7 @@ impl Device for Camera {
     }
 
     fn saved(&self) -> &'static [&'static str] {
-        &["SCOPE_INFO", "ACTIVE_DEVICES", "SIM_FOCUS", "CCD_GAIN", "CCD_OFFSET"]
+        &["SCOPE_INFO", "ACTIVE_DEVICES", "SIM_FOCUS", "CCD_GAIN", "CCD_OFFSET", "SIM_SENSOR", "SIM_CATALOGUE"]
     }
 
     fn write(&mut self, ctx: &mut Ctx, property: &str, values: &Values) {
@@ -402,6 +479,15 @@ impl Device for Camera {
                 let ms = values.number("TIMED_GUIDE_E").unwrap_or(0.0) - values.number("TIMED_GUIDE_W").unwrap_or(0.0);
                 self.guiding.0 = ms / 1000.0;
                 ctx.update(d, property, State::Busy, values);
+            }
+            "SIM_CATALOGUE" => self.choose_catalogue(ctx, values),
+            "SIM_SENSOR" => {
+                ctx.update(d, property, State::Ok, values);
+                if values.on("SENSOR_MONO") {
+                    ctx.delete(d, "CCD_CFA");
+                } else {
+                    self.define_cfa(ctx);
+                }
             }
             "ACTIVE_DEVICES" => {
                 for (device, name) in self.subscriptions(ctx) {

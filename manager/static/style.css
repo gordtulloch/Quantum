@@ -1,0 +1,21 @@
+:root { color-scheme: light dark; --line: #8884; --on: #2e8b57; --off: #777; --bad: #c0392b; }
+body { font: 15px/1.4 system-ui, sans-serif; margin: 0; }
+main { max-width: 56rem; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.4rem; }
+h2 { font-size: 1rem; margin: 1.2rem 0 .4rem; }
+.bar, .options { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+.grow { flex: 1; }
+.badge { padding: .15rem .7rem; border-radius: 1rem; color: #fff; background: var(--off); }
+.badge.on { background: var(--on); }
+.muted { opacity: .7; font-size: .9rem; }
+.error { color: var(--bad); }
+button { font: inherit; padding: .25rem .9rem; }
+#port { width: 6rem; }
+.chooser { display: grid; grid-template-columns: 1fr auto 1fr; gap: .6rem; align-items: end; }
+.chooser select, .chooser input { width: 100%; box-sizing: border-box; font: inherit; }
+.arrows { display: flex; flex-direction: column; gap: .4rem; align-self: center; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: .25rem .5rem; border-bottom: 1px solid var(--line); }
+.state-running { color: var(--on); }
+.state-failed, .state-restarting { color: var(--bad); }
+pre { height: 16rem; overflow: auto; border: 1px solid var(--line); padding: .5rem; font-size: .8rem; white-space: pre-wrap; }

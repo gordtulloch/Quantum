@@ -27,6 +27,7 @@ CAMERAS = [
     ("main750", 1280, 1024, 5.2, 750, 150, 5),
     ("main500", 1280, 1024, 5.2, 500, 100, 5),
     ("main400", 3008, 3008, 3.76, 400, 62, 5),
+    ("colour400", 3008, 3008, 3.76, 400, 62, 5),
     ("guide240", 752, 580, 4.65, 240, 60, 5),
 ]
 
@@ -83,7 +84,8 @@ for name, width, height, pixel, focal, aperture, seconds in CAMERAS:
     out = os.path.join(WORK, f"{name}-{seconds}s")
     os.makedirs(out, exist_ok=True)
     listing = subprocess.run(
-        [FRAMES, CATALOGUE, out] + [str(v) for v in (COUNT, width, height, pixel, focal, aperture, seconds)],
+        [FRAMES, CATALOGUE, out] + [str(v) for v in (COUNT, width, height, pixel, focal, aperture, seconds)]
+        + (["colour"] if name.startswith("colour") else []),
         capture_output=True, text=True, check=True).stdout.split()
     fov = math.degrees(2 * math.atan(height * pixel / 1000 / 2 / focal))
     errors, failed = [], []

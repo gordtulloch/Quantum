@@ -1,7 +1,8 @@
 //! The single task that owns the model (SDD 3.3). Everything changes through its messages, so
 //! ordering is preserved and no locks guard the model.
 
-use crate::{log, verbosity};
+use crate::log::log;
+use crate::verbosity;
 use quantum_indi::{Element, def_xml, del_xml, message_xml, parse_new, set_xml};
 use quantum_link::{BlobHeader, DriverMsg, ServerMsg};
 use quantum_model::{Kind, Property};
@@ -38,7 +39,9 @@ pub enum Input {
     ClientNew { id: u64, tx: UnboundedSender<Outbound>, queued: Arc<AtomicUsize> },
     ClientElement { id: u64, element: Element },
     ClientGone { id: u64 },
-    DriverNew { id: u64, tx: UnboundedSender<ServerMsg> },
+    DriverNew { id: u64, tx: UnboundedSender<ServerMsg>, name: String },
+    /// Which devices each running driver has defined.
+    Devices { reply: tokio::sync::oneshot::Sender<HashMap<String, Vec<String>>> },
     Driver { id: u64, message: DriverMsg },
     DriverBlob { id: u64, header: BlobHeader, data: Vec<u8> },
     DriverGone { id: u64 },
@@ -86,6 +89,7 @@ struct Device {
 struct Router {
     clients: HashMap<u64, Client>,
     drivers: HashMap<u64, UnboundedSender<ServerMsg>>,
+    driver_names: HashMap<u64, String>,
     devices: HashMap<String, Device>,
     /// (device, property) → drivers subscribed to it, whether or not it exists yet.
     snoops: HashMap<(String, String), HashSet<u64>>,
@@ -108,8 +112,19 @@ impl Router {
                 self.clients.remove(&id);
             }
             Input::ClientElement { id, element } => self.client(id, element),
-            Input::DriverNew { id, tx } => {
+            Input::DriverNew { id, tx, name } => {
                 self.drivers.insert(id, tx);
+                self.driver_names.insert(id, name);
+            }
+            Input::Devices { reply } => {
+                let mut devices: HashMap<String, Vec<String>> = HashMap::new();
+                for (device, d) in &self.devices {
+                    if let Some(driver) = self.driver_names.get(&d.owner) {
+                        devices.entry(driver.clone()).or_default().push(device.clone());
+                    }
+                }
+                devices.values_mut().for_each(|d| d.sort());
+                let _ = reply.send(devices);
             }
             Input::Driver { id, message } => self.driver(id, message),
             Input::DriverBlob { id, header, data } => self.blob(id, header, data),
@@ -233,9 +248,7 @@ impl Router {
             }
             DriverMsg::Delete { device, property } => self.delete(id, &device, property.as_deref()),
             DriverMsg::Message { device, text } => {
-                if verbosity() > 0 {
-                    log(format!("{device}: {text}"));
-                }
+                log(format!("{device}: {text}"));
                 self.broadcast(message_xml(&device, &text, &now), |c| c.wants(&device, None));
             }
             DriverMsg::Subscribe { device, property } => {
@@ -300,6 +313,7 @@ impl Router {
 
     fn driver_gone(&mut self, id: u64) {
         self.drivers.remove(&id);
+        self.driver_names.remove(&id);
         self.snoops.values_mut().for_each(|set| {
             set.remove(&id);
         });

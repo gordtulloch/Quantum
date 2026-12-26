@@ -14,3 +14,5 @@ jobs:
       - run: cargo test --workspace --release
       - run: cargo build --workspace --release
       - run: python scripts/phase0_fault_check.py target/release/quantum.exe
+      - run: pip install -r manager/requirements.txt
+      - run: python -B scripts/manager_check.py

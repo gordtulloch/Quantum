@@ -1,6 +1,6 @@
 //! Gnomonic projection and star rendering.
 
-use crate::{Random, Star, StarCatalogue};
+use crate::{Random, SOLAR_BV, Star, StarCatalogue};
 
 pub struct Optics {
     pub focal_length_mm: f64,
@@ -31,8 +31,11 @@ pub struct Exposure {
     pub fwhm_arcsec: f64,
     /// The shutter is open: `false` renders a dark or bias frame.
     pub light: bool,
-    /// Fraction of light the filter passes.
+    /// Fraction of light the filter passes (monochrome sensor).
     pub throughput: f64,
+    /// `Some` for a colour sensor with an RGGB filter array: the fraction of light the red,
+    /// green and blue pixels receive through the filter in use. `throughput` is then ignored.
+    pub bayer: Option<[f64; 3]>,
     /// Counts per second per pixel from a light panel over the aperture; it hides the sky.
     pub panel_rate: f64,
     /// Dark current, counts per second per pixel.
@@ -48,19 +51,32 @@ impl Default for Exposure {
     fn default() -> Self {
         Exposure {
             ra: 0.0, dec: 0.0, rotation: 0.0, seconds: 1.0, fwhm_arcsec: 2.8, light: true,
-            throughput: 1.0, panel_rate: 0.0, dark_rate: 0.0, gain: 1.0, bias: 1000.0, seed: 1,
+            throughput: 1.0, bayer: None, panel_rate: 0.0, dark_rate: 0.0, gain: 1.0, bias: 1000.0, seed: 1,
         }
     }
 }
 
 const READ_NOISE: f64 = 8.0;
 const SKY_PER_S: f64 = 20.0;
-const FAINTEST: f64 = 14.0;
+const FAINTEST: f64 = 16.0;
 /// Counts per second from a magnitude 0 star through a 100 mm aperture.
 const ZERO_POINT: f64 = 2.0e8;
 const BETA: f64 = 2.5;
 /// Light lost in the extreme corners.
 const VIGNETTING: f64 = 0.25;
+/// Relative sensitivity of red, green and blue pixels, roughly that of a Sony colour sensor.
+const COLOUR_RESPONSE: [f64; 3] = [0.6, 1.0, 0.7];
+
+/// Colour (0 red, 1 green, 2 blue) of an unbinned sensor pixel in an RGGB array.
+fn channel(x: usize, y: usize) -> usize {
+    (x & 1) + (y & 1)
+}
+
+/// How a star's light divides between the colours, relative to the Sun's.
+fn colour(bv: f64) -> [f64; 3] {
+    let excess = bv - SOLAR_BV;
+    [10f64.powf(0.2 * excess), 1.0, 10f64.powf(-0.28 * excess)]
+}
 
 /// Unbinned pixel position of a star, or `None` if it is behind the projection plane.
 pub fn project(star: &Star, ra: f64, dec: f64, scale_px_per_rad: f64, width: f64, height: f64) -> Option<(f64, f64)> {
@@ -82,8 +98,16 @@ pub fn render(sky: &dyn StarCatalogue, optics: &Optics, frame: &Frame, e: &Expos
     let mut random = Random::new(e.seed);
     let panel = if e.light { e.panel_rate } else { 0.0 };
     let glow = if !e.light { 0.0 } else if panel > 0.0 { panel } else { SKY_PER_S };
+    // A colour array only means something while pixels are not binned together.
+    let bayer = e.bayer.filter(|_| frame.binning <= 1);
+    let response = match bayer {
+        Some(filter) => [0, 1, 2].map(|c| filter[c] * COLOUR_RESPONSE[c]),
+        None => [e.throughput; 3],
+    };
+    let at = |x: usize, y: usize| if bayer.is_some() { channel(frame.x + x, frame.y + y) } else { 0 };
     // Light reaching each pixel before vignetting.
-    let mut image = vec![glow * e.throughput * e.seconds * bin * bin; w * h];
+    let mut image: Vec<f64> =
+        (0..w * h).map(|i| glow * response[at(i % w, i / w)] * e.seconds * bin * bin).collect();
 
     if e.light && panel <= 0.0 {
         let radius = (sw.hypot(sh) / 2.0 / scale).atan().to_degrees() * 1.05;
@@ -96,7 +120,9 @@ pub fn render(sky: &dyn StarCatalogue, optics: &Optics, frame: &Frame, e: &Expos
             let (dx, dy) = (px - sw / 2.0, py - sh / 2.0);
             let (sx, sy) = (sw / 2.0 + dx * cos - dy * sin, sh / 2.0 + dx * sin + dy * cos);
             let (cx, cy) = (sx / bin - frame.x as f64, sy / bin - frame.y as f64);
-            let flux = ZERO_POINT * area * e.seconds * e.throughput * 10f64.powf(-0.4 * star.magnitude);
+            let flux = ZERO_POINT * area * e.seconds * 10f64.powf(-0.4 * star.magnitude);
+            let tint = if bayer.is_some() { colour(star.bv) } else { [1.0; 3] };
+            let share = [0, 1, 2].map(|c| response[c] * tint[c]);
             // Moffat profile, normalised to the star's total flux.
             let peak = flux * (BETA - 1.0) / (std::f64::consts::PI * alpha * alpha);
             let reach = (fwhm * if fwhm < 10.0 { 4.0 } else { 2.5 }).ceil() as i64;
@@ -107,7 +133,8 @@ pub fn render(sky: &dyn StarCatalogue, optics: &Optics, frame: &Frame, e: &Expos
             for y in (iy - reach).max(0)..=(iy + reach).min(h as i64 - 1) {
                 for x in (ix - reach).max(0)..=(ix + reach).min(w as i64 - 1) {
                     let r2 = (x as f64 + 0.5 - cx).powi(2) + (y as f64 + 0.5 - cy).powi(2);
-                    image[y as usize * w + x as usize] += peak * (1.0 + r2 / (alpha * alpha)).powf(-BETA);
+                    let (x, y) = (x as usize, y as usize);
+                    image[y * w + x] += share[at(x, y)] * peak * (1.0 + r2 / (alpha * alpha)).powf(-BETA);
                 }
             }
         }
@@ -136,7 +163,7 @@ mod tests {
 
     #[test]
     fn projects_centre_and_east() {
-        let centre = Star { ra: 10.0, dec: 20.0, magnitude: 1.0 };
+        let centre = Star { ra: 10.0, dec: 20.0, magnitude: 1.0, bv: 0.0 };
         assert_eq!(project(&centre, 10.0, 20.0, 1000.0, 100.0, 80.0), Some((50.0, 40.0)));
         let east = Star { ra: 10.5, ..centre };
         assert!(project(&east, 10.0, 20.0, 1000.0, 100.0, 80.0).unwrap().0 < 50.0);
@@ -152,6 +179,21 @@ mod tests {
         let dark = render(&SyntheticSky, &optics, &frame, &e);
         assert!(*light.iter().max().unwrap() > 5000);
         assert!(*dark.iter().max().unwrap() < 1100);
+    }
+
+    #[test]
+    fn colour_sensor_shows_the_array_and_binning_hides_it() {
+        let optics = Optics { focal_length_mm: 500.0, aperture_mm: 100.0, pixel_um: 5.2 };
+        let mut frame = Frame { x: 0, y: 0, width: 200, height: 200, binning: 1, sensor_width: 200, sensor_height: 200 };
+        let e = Exposure { panel_rate: 20_000.0, bayer: Some([1.0; 3]), ..Default::default() };
+        let flat = render(&SyntheticSky, &optics, &frame, &e);
+        let at = |x: usize, y: usize| f64::from(flat[y * 200 + x]);
+        assert!(at(100, 100) < at(101, 100) * 0.8, "red below green");
+        assert!(at(101, 101) < at(101, 100) * 0.85, "blue below green");
+        frame.binning = 2;
+        (frame.width, frame.height) = (100, 100);
+        let binned = render(&SyntheticSky, &optics, &frame, &e);
+        assert!((f64::from(binned[50 * 100 + 50]) / f64::from(binned[50 * 100 + 51]) - 1.0).abs() < 0.05);
     }
 
     #[test]

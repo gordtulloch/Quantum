@@ -5,10 +5,13 @@ Run with Galileo's Python from the Quantum folder, after `cargo build --release`
 star catalogue beside the programs:
 
     ..\\Galileo\\.venv\\Scripts\\python.exe -B scripts\\phase1_simulator_check.py ..\\Galileo
+
+Set QUANTUM_GAIA to a downloaded Gaia file to check that the camera uses it.
 """
 
 import asyncio
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -165,6 +168,23 @@ async def run():
     centre, corner = np.median(flat[1400:1600, 1400:1600]), np.median(flat[:100, :100])
     check("light panel gives a vignetted flat", 15000 < centre < 25000 and corner < 0.85 * centre,
           f"centre {centre:.0f}, corner {corner:.0f}")
+    def planes(image):
+        """Median of the red, green and blue pixels of an RGGB array, above the bias."""
+        middle = image[1000:2000, 1000:2000].astype(float) - 1000
+        return (np.median(middle[::2, ::2]), np.median(middle[::2, 1::2]), np.median(middle[1::2, 1::2]))
+
+    red, green, blue = planes(flat)
+    header = client.latest_blob(CCD, "CCD1")[0][:2880]
+    check("colour sensor gives a Bayer image", b"BAYERPAT= 'RGGB" in header and red < 0.75 * green and blue < 0.85 * green
+          and client.get_text(CCD, "CCD_CFA", "CFA_TYPE") == "RGGB", f"R {red:.0f} G {green:.0f} B {blue:.0f}")
+    client.send_switch(CCD, "SIM_SENSOR", {"SENSOR_MONO": True, "SENSOR_COLOUR": False})
+    await asyncio.sleep(0.5)
+    mono = await shot(camera, 1.0, "Flat")
+    red, green, blue = planes(mono)
+    check("monochrome mode has no array", abs(red / green - 1) < 0.02 and abs(blue / green - 1) < 0.02
+          and b"BAYERPAT" not in client.latest_blob(CCD, "CCD1")[0][:2880]
+          and client.get_property(CCD, "CCD_CFA") is None, f"R {red:.0f} G {green:.0f} B {blue:.0f}")
+    client.send_switch(CCD, "SIM_SENSOR", {"SENSOR_COLOUR": True, "SENSOR_MONO": False})
     await panel.light_off()
     await asyncio.sleep(0.5)
     dark = await shot(camera, 2.0, "Dark")
@@ -206,6 +226,17 @@ async def run():
     check("GPS gets a fix", fixed and number("GPS Simulator", "GEOGRAPHIC_COORD", "LAT") > 51,
           client.get_text("GPS Simulator", "TIME_UTC", "UTC"))
 
+    client.send_switch(CCD, "SIM_CATALOGUE", {"CATALOGUE_GAIA": True, "CATALOGUE_TYCHO": False})
+    await asyncio.sleep(2)
+    if os.path.exists(os.environ.get("QUANTUM_GAIA", "")):
+        await shot(camera)
+        header = client.latest_blob(CCD, "CCD1")[0][:5760]
+        check("camera uses the Gaia download", b"Gaia DR3" in header
+              and "CC BY-NC" in (client.last_message(CCD) or ""))
+    else:
+        check("choosing Gaia without a download is refused", state(CCD, "SIM_CATALOGUE") == ic.ALERT
+              and client.get_switch(CCD, "SIM_CATALOGUE", "CATALOGUE_TYCHO"), client.last_message(CCD) or "")
+
     # Saved settings come back after reconnecting.
     device = "Focuser Simulator"
     client.send_number(device, "FOCUS_MAX", {"FOCUS_MAX_VALUE": 80000})
@@ -223,13 +254,17 @@ async def run():
 
 
 def main():
+    with socket.socket() as probe:
+        if probe.connect_ex(("127.0.0.1", PORT)) == 0:
+            sys.exit(f"port {PORT} is already in use; stop the server holding it first")
     with tempfile.TemporaryDirectory() as settings:
         server = subprocess.Popen([QUANTUM, "-p", str(PORT)] + DRIVERS,
-                                  env=dict(os.environ, QUANTUM_CONFIG=settings),
+                                  env=dict(os.environ, QUANTUM_CONFIG=settings,
+                                           QUANTUM_GAIA=os.environ.get("QUANTUM_GAIA", os.path.join(settings, "none"))),
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             time.sleep(3)
-            asyncio.run(run())
+            asyncio.run(asyncio.wait_for(run(), 600))
         finally:
             server.terminate()
             server.wait(10)

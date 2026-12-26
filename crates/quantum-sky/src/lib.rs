@@ -16,7 +16,12 @@ pub struct Star {
     pub ra: f64,
     pub dec: f64,
     pub magnitude: f64,
+    /// Colour index B−V; see [`SOLAR_BV`].
+    pub bv: f64,
 }
+
+/// The Sun's colour, used where a star's is unknown.
+pub const SOLAR_BV: f64 = 0.65;
 
 pub trait StarCatalogue: Send {
     /// Stars within `radius` degrees of the centre, no fainter than `faintest`.
@@ -71,6 +76,7 @@ impl StarCatalogue for SyntheticSky {
                     dec: low + random.next(),
                     // Counts grow about threefold per magnitude.
                     magnitude: 14.0 + random.next().max(1e-9).log10() / 0.48,
+                    bv: -0.1 + 1.6 * ((index * 31 + band) % 17) as f64 / 17.0,
                 };
                 if star.magnitude <= faintest && separation(ra, dec, star.ra, star.dec) <= radius {
                     stars.push(star);

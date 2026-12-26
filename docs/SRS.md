@@ -23,7 +23,7 @@ Covers `INDI`, `MODEL`, `LINK`, `SUP`, `SNOOP`, `SDK`, `SIM`, `MGMT`, `CLI`, `GA
 
 ### 1.3 Requirement ID Convention
 
-`<DOMAIN>-<###>`, in steps of 10 so that requirements can be inserted without renumbering. Hardware requirements add a device code: `HW-RF` (roof), `HW-WX` (weather station), `HW-RN` (rain sensor).
+`<DOMAIN>-<###>`, in steps of 10 so that requirements can be inserted without renumbering. Hardware requirements add a device code: `HW-ZC` (ZWO camera), `HW-ZW` (ZWO filter wheel), and the deferred `HW-RF` (roof), `HW-WX` (weather station) and `HW-RN` (rain sensor).
 
 ### 1.4 Priority Convention
 
@@ -128,6 +128,7 @@ Quantum is a server process, a set of driver processes, a command-line tool and 
 | SIM-110 | Telescope motion shall take time at configurable rates, and it shall apply configurable tracking drift and periodic error so that guiding has something to correct. | MVP |
 | SIM-200 | **Camera** shall be one driver that can provide a main camera (`CCD Simulator`) and a guide camera (`Guide Simulator`) at the same time, each with its own sensor size, pixel size and optics settings. | MVP |
 | SIM-210 | It shall support exposure, abort, subframe, binning, frame type (light, bias, dark, flat), gain, offset and simulated cooling, and deliver FITS images through `CCD1`. | MVP |
+| SIM-215 | The main camera shall be able to simulate a colour sensor, delivering RGGB Bayer images with star colours and describing the pattern in `CCD_CFA` and the FITS header, with monochrome as a user choice. | MVP |
 | SIM-220 | Light frames shall place catalogue stars according to the telescope's position, focal length, sensor geometry and rotator angle, with correct WCS-relevant header values (pointing, focal length, pixel size). | MVP |
 | SIM-230 | Star size shall vary with focuser position, with a minimum at a configurable best focus, so that an HFR-based autofocus converges. | MVP |
 | SIM-240 | Image signal shall depend on exposure, gain, filter, noise and, for flats, light-panel brightness. | MVP |
@@ -149,7 +150,7 @@ Quantum is a server process, a set of driver processes, a command-line tool and 
 
 | ID | Requirement | Priority |
 |---|---|---|
-| MGMT-010 | The server shall offer a REST API on the loopback interface, on port 7625† by default. | MVP |
+| MGMT-010 | The server shall offer a REST API on the loopback interface, on the client port plus one (7625 by default). | MVP |
 | MGMT-020 | The API shall report server name, version and status, so that a caller can tell Quantum from `indiserver`. | MVP |
 | MGMT-030 | The API shall list available drivers and running drivers with their state and devices, and start, stop and restart a driver. | MVP |
 | MGMT-040 | The API shall provide recent log entries and allow a caller to follow new ones. | MVP |
@@ -192,49 +193,75 @@ Quantum is a server process, a set of driver processes, a command-line tool and 
 
 | ID | Requirement | Priority |
 |---|---|---|
-| HW-010 | Each driver shall be written in Rust, keeping the reference's device name, standard properties and device protocol. The Arduino sketches shall work unchanged. | MVP |
+| HW-010 | Each driver shall be written in Rust, keeping the reference's program name, device name, standard properties and device protocol. | MVP |
 | HW-020 | A reply that is missing, late, malformed or negative shall never be treated as success or as a safe condition. | MVP |
 | HW-030 | A value that cannot be read shall be reported as unknown (property state Alert), not left showing as current. | MVP |
 | HW-040 | A driver shall recover after its device is disconnected and reconnected, without a server restart. | MVP |
 | HW-050 | Connecting, reconnecting or restarting a driver shall not by itself cause any physical movement or change an output. | MVP |
 
+#### ZWO ASI camera (`HW-ZC`, device `ZWO CCD <model>`)
+
+| ID | Requirement | Priority |
+|---|---|---|
+| HW-ZC-010 | The driver shall use ZWO's ASI Camera SDK, loaded when it starts, and name its device after the connected model. | MVP |
+| HW-ZC-020 | It shall take light, dark, flat and bias exposures without blocking other requests, deliver 16-bit FITS, and allow an exposure to be aborted. | MVP |
+| HW-ZC-030 | It shall support subframes and the binning the camera offers, adjusting sizes to the SDK's rules. | MVP |
+| HW-ZC-040 | It shall offer the camera's writable settings, including gain and offset, under `CCD_CONTROLS` with the SDK's names. | MVP |
+| HW-ZC-050 | For a cooled camera it shall report temperature and cooler power, and set a target temperature. | MVP |
+| HW-ZC-060 | For a colour camera it shall publish the Bayer pattern and record it in the image header. | MVP |
+| HW-ZC-070 | It shall report removal of the camera and allow reconnection. | MVP |
+
+The first version has no video streaming and no ST4 guiding, and drives one camera.
+
+#### ZWO EFW filter wheel (`HW-ZW`, device `ZWO EFW`)
+
+| ID | Requirement | Priority |
+|---|---|---|
+| HW-ZW-010 | The driver shall use ZWO's EFW SDK and take the number of slots from the wheel. | MVP |
+| HW-ZW-020 | It shall move to a chosen slot, showing busy until the wheel stops. | MVP |
+| HW-ZW-030 | It shall save filter names, and offer calibration and unidirectional motion. | MVP |
+
+#### Deferred: observatory drivers
+
+The three drivers below are not part of version 1: the devices are installed in the observatory and cannot conveniently be tested (PSD Section 8.2).
+
 #### Roll-off roof (`HW-RF`, device `RollOff ino`)
 
 | ID | Requirement | Priority |
 |---|---|---|
-| HW-RF-010 | The driver shall connect to the controller by serial port or TCP. | MVP |
-| HW-RF-020 | It shall open, close (park), and abort using the existing `(CON…)`, `(GET:…)` and `(SET:…)` messages, and accept only an explicit `ACK` reply as success. | MVP |
-| HW-RF-030 | It shall report opened, closed, moving, locked and auxiliary status from the controller, and Alert when both limit switches, or neither with no motion in progress, are reported. | MVP |
-| HW-RF-040 | On loss of contact, roof position shall be reported as unknown; the last limit-switch values shall not be presented as current. | MVP |
-| HW-RF-050 | It shall refuse to move while the controller reports the roof externally locked. | MVP |
-| HW-RF-060 | It shall refuse to close when its parking policy makes the telescope lock the roof and the telescope is not confirmed parked. An unknown telescope state counts as not parked. | MVP |
-| HW-RF-070 | The telescope lock policy shall be on by default† when a telescope is configured. With no telescope configured, the driver shall state plainly that no mount interlock is active. | MVP |
-| HW-RF-080 | Movement not completed within the timeout (default 120 s, range 1–300 s) shall be reported as a fault. The driver shall send no further movement command on its own. | MVP |
-| HW-RF-090 | A request to move while the roof is already moving shall send no command. | MVP |
-| HW-RF-100 | On start-up and reconnection the driver shall read the roof's state from the controller. With neither limit reached it shall report the roof as between limits and possibly moving (Alert), since the controller does not report movement. | MVP |
-| HW-RF-110 | It shall provide the lock and auxiliary switches and the controller's optional inputs and outputs (up to 8). | MVP |
+| HW-RF-010 | The driver shall connect to the controller by serial port or TCP. | Deferred |
+| HW-RF-020 | It shall open, close (park), and abort using the existing `(CON…)`, `(GET:…)` and `(SET:…)` messages, and accept only an explicit `ACK` reply as success. | Deferred |
+| HW-RF-030 | It shall report opened, closed, moving, locked and auxiliary status from the controller, and Alert when both limit switches, or neither with no motion in progress, are reported. | Deferred |
+| HW-RF-040 | On loss of contact, roof position shall be reported as unknown; the last limit-switch values shall not be presented as current. | Deferred |
+| HW-RF-050 | It shall refuse to move while the controller reports the roof externally locked. | Deferred |
+| HW-RF-060 | It shall refuse to close when its parking policy makes the telescope lock the roof and the telescope is not confirmed parked. An unknown telescope state counts as not parked. | Deferred |
+| HW-RF-070 | The telescope lock policy shall be on by default† when a telescope is configured. With no telescope configured, the driver shall state plainly that no mount interlock is active. | Deferred |
+| HW-RF-080 | Movement not completed within the timeout (default 120 s, range 1–300 s) shall be reported as a fault. The driver shall send no further movement command on its own. | Deferred |
+| HW-RF-090 | A request to move while the roof is already moving shall send no command. | Deferred |
+| HW-RF-100 | On start-up and reconnection the driver shall read the roof's state from the controller. With neither limit reached it shall report the roof as between limits and possibly moving (Alert), since the controller does not report movement. | Deferred |
+| HW-RF-110 | It shall provide the lock and auxiliary switches and the controller's optional inputs and outputs (up to 8). | Deferred |
 
 #### Argent ADS-WS1 weather station (`HW-WX`, device `Argent ADS-WS1`)
 
 | ID | Requirement | Priority |
 |---|---|---|
-| HW-WX-010 | The driver shall read the station's 52-byte packets at 2400 baud 8N1. | MVP |
-| HW-WX-020 | It shall use the newest complete packet received, discarding older buffered ones. | MVP |
-| HW-WX-030 | It shall reject a packet with a wrong header, wrong length or non-hexadecimal field. | MVP |
-| HW-WX-040 | It shall decode negative temperatures correctly. The station's encoding (assumed signed 16-bit†) shall be confirmed against its documentation or hardware. | MVP |
-| HW-WX-050 | It shall report outdoor temperature, humidity, pressure, wind speed, one-minute average wind, dew point and today's rain as weather parameters, and indoor values, wind direction and long-term rain for information. | MVP |
-| HW-WX-060 | Default safe limits shall be: temperature −10 to 35 °C; humidity 0–90 %; pressure 980–1040 mbar; wind and average wind 0–50 km/h; dew point −20 to 30 °C; today's rain 0 mm. Limits shall be user-settable. Wind, average wind and rain shall be critical parameters. | MVP |
-| HW-WX-070 | With no valid packet for 30† seconds, weather status shall be Alert. | MVP |
+| HW-WX-010 | The driver shall read the station's 52-byte packets at 2400 baud 8N1. | Deferred |
+| HW-WX-020 | It shall use the newest complete packet received, discarding older buffered ones. | Deferred |
+| HW-WX-030 | It shall reject a packet with a wrong header, wrong length or non-hexadecimal field. | Deferred |
+| HW-WX-040 | It shall decode negative temperatures correctly. The station's encoding (assumed signed 16-bit†) shall be confirmed against its documentation or hardware. | Deferred |
+| HW-WX-050 | It shall report outdoor temperature, humidity, pressure, wind speed, one-minute average wind, dew point and today's rain as weather parameters, and indoor values, wind direction and long-term rain for information. | Deferred |
+| HW-WX-060 | Default safe limits shall be: temperature −10 to 35 °C; humidity 0–90 %; pressure 980–1040 mbar; wind and average wind 0–50 km/h; dew point −20 to 30 °C; today's rain 0 mm. Limits shall be user-settable. Wind, average wind and rain shall be critical parameters. | Deferred |
+| HW-WX-070 | With no valid packet for 30† seconds, weather status shall be Alert. | Deferred |
 
 #### Hydreon RG-11 rain sensor (`HW-RN`, device `Hydreon RG-11`)
 
 | ID | Requirement | Priority |
 |---|---|---|
-| HW-RN-010 | The driver shall query the Arduino with `S#` over serial at 9600 baud 8N1, and read a `#`-terminated reply. | MVP |
-| HW-RN-020 | `safe` shall set the rain parameter to 0 and `notsafe` to 1 (critical, Alert). | MVP |
-| HW-RN-030 | Any other reply, or no reply, shall set weather status to Alert. | MVP |
-| HW-RN-040 | After opening the port it shall allow for the Arduino resetting and discard start-up output before the first query. | MVP |
-| HW-RN-050 | It shall keep the existing delays around a query (2 s after sending and 2 s before reading) unless testing on hardware shows shorter ones are reliable, and shall not block other devices while waiting. | MVP |
+| HW-RN-010 | The driver shall query the Arduino with `S#` over serial at 9600 baud 8N1, and read a `#`-terminated reply. | Deferred |
+| HW-RN-020 | `safe` shall set the rain parameter to 0 and `notsafe` to 1 (critical, Alert). | Deferred |
+| HW-RN-030 | Any other reply, or no reply, shall set weather status to Alert. | Deferred |
+| HW-RN-040 | After opening the port it shall allow for the Arduino resetting and discard start-up output before the first query. | Deferred |
+| HW-RN-050 | It shall keep the existing delays around a query (2 s after sending and 2 s before reading) unless testing on hardware shows shorter ones are reliable, and shall not block other devices while waiting. | Deferred |
 
 ### 3.12 Server Chaining (`CHAIN`) and Server Manager (`UI`)
 
@@ -242,7 +269,10 @@ Quantum is a server process, a set of driver processes, a command-line tool and 
 |---|---|---|
 | CHAIN-010 | The server shall connect to a remote `indiserver` or Quantum server given as `[device]@host[:port]` and expose its devices as its own. | P2 |
 | CHAIN-020 | It shall remove those devices when the link is lost and restore them on reconnection. | P2 |
-| UI-010 | A graphical or web interface shall expose the `MGMT` functions for use without Galileo. | P3 |
+| UI-010 | A web interface shall let a user start and stop the server and see its state, running drivers, devices and log, without Galileo. | MVP |
+| UI-020 | It shall offer the installed drivers grouped by type, with search, and a list of selected drivers that is remembered; while the server runs, changing the list shall start or stop drivers. | MVP |
+| UI-030 | It shall offer the client port, starting the server with the interface, and whether the server stops when the interface does. It shall adopt a server already running. | MVP |
+| UI-040 | It shall be served on the loopback interface only and refuse requests made by other web sites. | MVP |
 
 ---
 
@@ -256,7 +286,7 @@ Quantum is a server process, a set of driver processes, a command-line tool and 
 | NFR-PERF-020 | With all simulators idle, the server and drivers together shall use under 5† % of one Raspberry Pi 5 core. | MVP |
 | NFR-REL-010 | A 12-hour simulated session shall complete with no crash, stall or steadily growing memory use. | MVP |
 | NFR-REL-020 | A slow or stalled client shall not delay others. | MVP |
-| NFR-REL-030 | The three hardware drivers shall run unattended on real equipment for at least one full night, including a deliberate disconnection of each device, before release. | MVP |
+| NFR-REL-030 | The ZWO drivers shall run unattended on real equipment for at least one full night, including a deliberate disconnection of each device, before release. | MVP |
 | NFR-PORT-010 | Every change shall build and pass automated tests on all four platforms. | MVP |
 | NFR-PORT-020 | All version 1 functions shall be available on all four platforms. | MVP |
 | NFR-SEC-010 | The server shall listen for clients on the loopback interface by default; listening on other addresses shall require an explicit option and log a warning that INDI has no authentication. | MVP |
@@ -272,18 +302,18 @@ Quantum is a server process, a set of driver processes, a command-line tool and 
 
 - Protocol, model, supervisor and simulator requirements are verified by automated tests; `NFR-COMPAT` additionally by the named clients.
 - Hardware requirements are verified both in simulation and on the real devices. Fault cases (silent device, negative reply, disconnection during movement) use a fake device on all platforms.
-- Roof tests involving movement are run with the roof supervised.
+- If the deferred roof driver is taken up, tests involving movement are run with the roof supervised.
 
 ## 6. Open Items
 
 | # | Item |
 |---|---|
-| O1 | Confirm the values marked † (INDI-090, SUP-020/030/050, SIM-300, MGMT-010, HW-RF-070, HW-WX-040/070, NFR-PERF-010/020). |
+| O1 | Confirm the values marked † (INDI-090, SUP-020/030/050, SIM-300, HW-RF-070, HW-WX-040/070, NFR-PERF-010/020). |
 | O2 | Phase 0: check that the target clients need nothing private to `indiserver` (PSD A1), and that `drivers.xml` is all the Galileo plugin reads. |
-| O3 | **Closed 2026-12-25** (ASTAP only). With Tycho-2, 117 of 118 main-camera frames holding 15 or more catalogue stars solved. A field of 0.95° × 0.76° solved at 57 of 60 positions across the sky, 0.76° × 0.61° at 54, and 0.51° × 0.41° at 42. The minimum supported field with Tycho-2 is set at 0.75° × 0.6°† (about 90 % of the sky); narrower fields need the Gaia option (SIM-270). |
-| O4 | Who enforces the roof interlock for mounts Quantum cannot see, such as a Seestar over Alpaca (PSD Section 8.2). This needs a requirement in Galileo or a hardware measure. |
+| O3 | **Closed 2026-12-25** (ASTAP only). With Tycho-2, 117 of 118 main-camera frames holding 15 or more catalogue stars solved. A field of 0.95° × 0.76° solved at 57 of 60 positions across the sky, 0.76° × 0.61° at 54, and 0.51° × 0.41° at 42. The minimum supported field with Tycho-2 is set at 0.75° × 0.6°† (about 90 % of the sky); narrower fields need the Gaia option (SIM-270). With Gaia, three 0.51° × 0.41° fields that fail with Tycho-2 solved when the download reached magnitude 15 (only one did at 13). |
+| O4 | Deferred with the roof driver: Who enforces the roof interlock for mounts Quantum cannot see, such as a Seestar over Alpaca (PSD Section 8.2). This needs a requirement in Galileo or a hardware measure. |
 | O5 | Whether the Windows package is code-signed. |
-| O6 | Argent ADS-WS1 rain: the existing driver publishes today's total under `WEATHER_RAIN_HOUR`, so rain leaves the station unsafe until the daily reset. Version 1 keeps this; confirm that it is intended. |
+| O6 | Deferred with the weather driver: Argent ADS-WS1 rain: the existing driver publishes today's total under `WEATHER_RAIN_HOUR`, so rain leaves the station unsafe until the daily reset. Version 1 keeps this; confirm that it is intended. |
 
 ---
 

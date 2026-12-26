@@ -2,6 +2,7 @@
 //! (SDK-040). A driver implements [`Device`] and is run with [`run_device`].
 
 use crate::{Ctx, Driver, Error, Perm, Property, Rule, State, Value, Values, run};
+use quantum_platform::config_dir;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -9,6 +10,11 @@ pub trait Device: Send {
     fn name(&self) -> &'static str;
     fn exec(&self) -> &'static str;
     fn interface(&self) -> u32;
+    /// Open the hardware, before [`connect`](Device::connect). A failure leaves the device
+    /// disconnected.
+    fn open(&mut self) -> Result<(), String> {
+        Ok(())
+    }
     /// Define the properties that exist while connected, and make subscriptions.
     fn connect(&mut self, ctx: &mut Ctx);
     /// Drop work in progress and subscriptions. The properties are removed by the caller.
@@ -45,23 +51,6 @@ impl Writes for Values {
 }
 
 type Saved = BTreeMap<String, Values>;
-
-/// Folder for saved settings: `QUANTUM_CONFIG`, else the user's configuration folder.
-fn config_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("QUANTUM_CONFIG") {
-        return Some(dir.into());
-    }
-    let base = if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
-    } else {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-    };
-    Some(base?.join("Quantum"))
-}
 
 pub struct Simple<D: Device> {
     device: D,
@@ -155,6 +144,11 @@ impl<D: Device> Driver for Simple<D> {
         match property {
             "CONNECTION" => match ctx.connection(device, values) {
                 Some(true) => {
+                    if let Err(reason) = self.device.open() {
+                        ctx.message(device, format!("[ERROR] {reason}"));
+                        ctx.set_switches(device, property, State::Alert, &[("CONNECT", false), ("DISCONNECT", true)]);
+                        return;
+                    }
                     self.device.connect(ctx);
                     self.defaults = self.current(ctx);
                     if let Err(e) = self.load(ctx) {
@@ -177,6 +171,12 @@ impl<D: Device> Driver for Simple<D> {
                 }
             }
             _ => self.device.write(ctx, property, values),
+        }
+    }
+
+    fn stop(&mut self, ctx: &mut Ctx) {
+        if self.connected(ctx) {
+            self.device.disconnect(ctx);
         }
     }
 

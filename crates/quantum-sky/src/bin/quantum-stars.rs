@@ -3,7 +3,7 @@
 //! `quantum-stars <directory with tyc2.dat.NN.gz and suppl_1.dat.gz> <output file>`
 
 use flate2::read::GzDecoder;
-use quantum_sky::Star;
+use quantum_sky::{SOLAR_BV, Star};
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 
@@ -12,10 +12,11 @@ fn field(line: &str, from: usize, to: usize) -> Option<f64> {
 }
 
 /// Johnson V from the Tycho magnitudes (ESA SP-1200, section 1.3).
-fn visual(bt: Option<f64>, vt: Option<f64>) -> Option<f64> {
+/// Returns V and B−V.
+fn visual(bt: Option<f64>, vt: Option<f64>) -> Option<(f64, f64)> {
     match (bt, vt) {
-        (Some(bt), Some(vt)) => Some(vt - 0.090 * (bt - vt)),
-        (one, other) => other.or(one),
+        (Some(bt), Some(vt)) => Some((vt - 0.090 * (bt - vt), 0.850 * (bt - vt))),
+        (one, other) => Some((other.or(one)?, SOLAR_BV)),
     }
 }
 
@@ -23,7 +24,8 @@ fn main_star(line: &str) -> Option<Star> {
     // Stars without a mean position have only the observed one.
     let ra = field(line, 15, 27).or_else(|| field(line, 152, 164))?;
     let dec = field(line, 28, 40).or_else(|| field(line, 165, 177))?;
-    Some(Star { ra, dec, magnitude: visual(field(line, 110, 116), field(line, 123, 129))? })
+    let (magnitude, bv) = visual(field(line, 110, 116), field(line, 123, 129))?;
+    Some(Star { ra, dec, magnitude, bv })
 }
 
 fn supplement_star(line: &str) -> Option<Star> {
@@ -31,7 +33,8 @@ fn supplement_star(line: &str) -> Option<Star> {
     let years = 2000.0 - 1991.25;
     let dec = field(line, 28, 40)? + field(line, 49, 56).unwrap_or(0.0) * years / 3.6e6;
     let ra = field(line, 15, 27)? + field(line, 41, 48).unwrap_or(0.0) * years / 3.6e6 / dec.to_radians().cos();
-    Some(Star { ra, dec, magnitude: visual(field(line, 83, 89), field(line, 96, 102))? })
+    let (magnitude, bv) = visual(field(line, 83, 89), field(line, 96, 102))?;
+    Some(Star { ra, dec, magnitude, bv })
 }
 
 fn read(path: &Path, parse: fn(&str) -> Option<Star>, stars: &mut Vec<Star>) -> std::io::Result<usize> {

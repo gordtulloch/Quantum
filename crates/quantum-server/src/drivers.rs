@@ -1,7 +1,8 @@
 //! Starting, watching and restarting driver processes (SDD 4.4), and their link sessions.
 
 use crate::router::Input;
-use crate::{log, verbosity};
+use crate::log::log;
+use crate::verbosity;
 use futures_util::{SinkExt, StreamExt};
 use quantum_link::{DriverMsg, ServerMsg};
 use quantum_platform::Containment;
@@ -11,7 +12,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::Command;
 use tokio::sync::mpsc::UnboundedSender;
@@ -40,6 +41,24 @@ struct Expected {
     /// Fires when the session ends.
     ended: oneshot::Sender<()>,
     stop: watch::Receiver<bool>,
+    /// The name the server started it under.
+    name: String,
+    status: Arc<Mutex<Status>>,
+}
+
+/// What the API reports about a driver.
+#[derive(Clone)]
+pub struct Status {
+    /// `starting`, `running`, `restarting` or `failed`.
+    pub state: &'static str,
+    pub pid: Option<u32>,
+    pub restarts: u32,
+}
+
+impl Default for Status {
+    fn default() -> Self {
+        Status { state: "starting", pid: None, restarts: 0 }
+    }
 }
 
 type Tokens = Arc<Mutex<HashMap<String, Expected>>>;
@@ -49,11 +68,10 @@ pub struct Supervisor {
     tokens: Tokens,
     containment: Arc<Containment>,
     restarts: u32,
-    stop: watch::Receiver<bool>,
 }
 
 impl Supervisor {
-    pub async fn start(router: UnboundedSender<Input>, restarts: u32, stop: watch::Receiver<bool>) -> std::io::Result<Self> {
+    pub async fn start(router: UnboundedSender<Input>, restarts: u32) -> std::io::Result<Self> {
         // Loopback only, whatever the client address is (LINK-050).
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let url = format!("ws://{}", listener.local_addr()?);
@@ -66,18 +84,19 @@ impl Supervisor {
                 tokio::spawn(session(id, stream, table.clone(), sender.clone()));
             }
         });
-        Ok(Supervisor { url, tokens, containment: Arc::new(Containment::new()?), restarts, stop })
+        Ok(Supervisor { url, tokens, containment: Arc::new(Containment::new()?), restarts })
     }
 
-    pub fn supervise(&self, name: String, path: PathBuf) -> JoinHandle<()> {
+    /// Keep a driver running until `stop` becomes true or it fails too often.
+    pub fn supervise(&self, name: String, path: PathBuf, mut stop: watch::Receiver<bool>, status: Arc<Mutex<Status>>) -> JoinHandle<()> {
         let (url, tokens, containment) = (self.url.clone(), self.tokens.clone(), self.containment.clone());
-        let (mut stop, restarts) = (self.stop.clone(), self.restarts);
+        let restarts = self.restarts;
         tokio::spawn(async move {
             let mut failures = 0u32;
             let mut delay = Duration::from_secs(1);
             while !*stop.borrow() {
                 let started = Instant::now();
-                match run_once(&name, &path, &url, &tokens, &containment, stop.clone()).await {
+                match run_once(&name, &path, &url, &tokens, &containment, stop.clone(), &status).await {
                     Ok(reason) => log(format!("driver {name}: {reason}")),
                     Err(e) => log(format!("driver {name}: {e}")),
                 }
@@ -90,9 +109,15 @@ impl Supervisor {
                 failures += 1;
                 if failures > restarts {
                     log(format!("driver {name}: failed {failures} times, giving up"));
+                    let mut s = status.lock().expect("lock");
+                    (s.state, s.pid) = ("failed", None);
                     break;
                 }
                 log(format!("driver {name}: restarting in {} s", delay.as_secs()));
+                {
+                    let mut s = status.lock().expect("lock");
+                    (s.state, s.pid, s.restarts) = ("restarting", None, failures);
+                }
                 tokio::select! {
                     _ = tokio::time::sleep(delay) => {}
                     _ = stop.changed() => break,
@@ -117,16 +142,29 @@ async fn run_once(
     tokens: &Tokens,
     containment: &Containment,
     mut stop: watch::Receiver<bool>,
+    status: &Arc<Mutex<Status>>,
 ) -> Result<String, String> {
     let token = new_token()?;
     let (ended_tx, ended) = oneshot::channel();
-    tokens.lock().expect("lock").insert(token.clone(), Expected { ended: ended_tx, stop: stop.clone() });
+    let expected = Expected { ended: ended_tx, stop: stop.clone(), name: name.into(), status: status.clone() };
+    tokens.lock().expect("lock").insert(token.clone(), expected);
 
     let mut command = Command::new(path);
-    command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::inherit());
+    command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
     let mut child = containment.spawn(command).map_err(|e| format!("cannot start: {e}"))?;
     // Held open until the child is gone: end of file tells the driver to exit.
     let mut stdin = child.stdin.take().ok_or("no standard input")?;
+    // What a driver prints, including why it could not start, goes to the log.
+    if let Some(stderr) = child.stderr.take() {
+        let name = name.to_string();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                log(format!("driver {name}: {line}"));
+            }
+        });
+    }
+    status.lock().expect("lock").pid = child.id();
     stdin.write_all(format!("{url} {token}\n").as_bytes()).await.map_err(|e| e.to_string())?;
     if verbosity() > 0 {
         log(format!("driver {name}: started, pid {}", child.id().unwrap_or(0)));
@@ -168,7 +206,8 @@ async fn session(id: u64, stream: TcpStream, tokens: Tokens, router: UnboundedSe
     }
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let _ = router.send(Input::DriverNew { id, tx });
+    let _ = router.send(Input::DriverNew { id, tx, name: expected.name.clone() });
+    expected.status.lock().expect("lock").state = "running";
     if ws.send(text(&ServerMsg::Welcome)).await.is_ok() {
         let mut ping = tokio::time::interval(PING_EVERY);
         let mut heard = Instant::now();
